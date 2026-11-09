@@ -203,6 +203,7 @@ final class NowPlaying {
         if !automatic {
             lastManualSkipTime = Date()
             SleepTimerController.shared.noteUserInteraction()
+            PlayerController.shared.cancelCrossfade()
         }
         queueIndex += 1
         playCurrentSong(logContext: "playNext")
@@ -213,6 +214,7 @@ final class NowPlaying {
         guard !isResolvingNext else { return }
         lastManualSkipTime = Date()
         SleepTimerController.shared.noteUserInteraction()
+        PlayerController.shared.cancelCrossfade()
         queueIndex -= 1
         playCurrentSong(logContext: "playPrevious")
     }
@@ -240,6 +242,7 @@ final class NowPlaying {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
+                PlayerController.shared.cancelCrossfade()
                 if self.videoId == song.videoId {
                     isPlaying = false
                 }

@@ -16,6 +16,14 @@ struct SettingsView: View {
             accountSection
 
             Section {
+                SettingsNavigationRow("Session", icon: "key") {
+                    SessionCookiesView()
+                }
+            } header: {
+                Text("Account")
+            }
+
+            Section {
                 SettingsNavigationRow("Appearance", icon: "paintpalette") {
                     AppearanceSettingsView()
                 }

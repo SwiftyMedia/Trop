@@ -149,7 +149,9 @@ struct SearchView: View {
     private var content: some View {
         switch viewModel.phase {
         case .idle:
-            if viewModel.searchHistory.isEmpty {
+            if !viewModel.suggestions.isEmpty {
+                suggestionsView
+            } else if viewModel.searchHistory.isEmpty {
                 noRecentSearchesView
             } else {
                 searchHistoryView
@@ -181,6 +183,37 @@ struct SearchView: View {
         }
         fieldFocused = false
         viewModel.submit()
+    }
+
+    /// Live autocomplete rows — tapping one submits that query.
+    private var suggestionsView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(viewModel.suggestions.enumerated()), id: \.offset) { _, suggestion in
+                    Button {
+                        submit(suggestion.query)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(.secondary)
+                            Text(suggestion.text)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .padding(.leading, 44)
+                }
+            }
+        }
+        .scrollIndicators(.automatic)
+        .miniPlayerTracksScroll()
     }
 
     private var searchHistoryView: some View {

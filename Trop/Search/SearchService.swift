@@ -28,6 +28,17 @@ actor SearchService {
         return result
     }
 
+    /// YouTube Music autocomplete rows for the live search field.
+    func suggestions(query: String) async -> [YouTubeMusicSearchSuggestion] {
+        guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        do {
+            let json = try await innerTube.musicSearchSuggestions(query: query, client: .webRemix)
+            return YouTubeMusicSearchParser.suggestions(in: json)
+        } catch {
+            return []
+        }
+    }
+
     struct LocalSearchResults {
         var songs: [SongEntity] = []
         var artists: [ArtistEntity] = []

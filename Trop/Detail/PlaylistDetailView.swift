@@ -54,6 +54,15 @@ final class PlaylistDetailViewModel {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
             let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
             let parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
+            print("[PlaylistDetail] load playlistId=\(playlistId) parsed.isEditable=\(parsed.isEditable) songs=\(parsed.songs.count)")
+            if !parsed.isEditable, let path = PlaylistDetailView.dumpPageJSON(firstPage, playlistId: playlistId) {
+                print("[PlaylistDetail] page dumped to \(path)")
+            }
+            if !parsed.songs.isEmpty, parsed.songs.allSatisfy({ $0.setVideoId == nil }),
+               let row = rows.first,
+               let path = PlaylistDetailView.dumpPageJSON(["row": row], playlistId: "\(playlistId)-row") {
+                print("[PlaylistDetail] first row dumped to \(path) (no setVideoId extracted)")
+            }
 
             // Persist songs to the song table so they become searchable in the library
             let pid = playlistId
@@ -61,7 +70,7 @@ final class PlaylistDetailViewModel {
             let title = parsed.title
             try await DatabaseService.shared.write { db in
                 let existing = try PlaylistEntity.fetchOne(db, key: pid)
-                let entity = PlaylistEntity.merging(
+                var entity = PlaylistEntity.merging(
                     existing: existing,
                     id: pid,
                     browseId: browseId,
@@ -69,6 +78,9 @@ final class PlaylistDetailViewModel {
                     remoteSongCount: songs.count,
                     thumbnailUrl: parsed.thumbnailUrl
                 )
+                // Remote editability comes from the page's editable header —
+                // merging preserves whatever was already stored.
+                entity.isEditable = entity.isEditable || parsed.isEditable
                 try entity.save(db)
 
                 try db.execute(sql: "DELETE FROM playlist_song_map WHERE playlist_id = ?", arguments: [pid])
@@ -90,7 +102,7 @@ final class PlaylistDetailViewModel {
                         playlistId: pid,
                         songId: song.videoId,
                         position: index,
-                        setVideoId: nil
+                        setVideoId: song.setVideoId
                     )
                     try map.insert(db, onConflict: .ignore)
                 }
@@ -225,6 +237,12 @@ extension PlaylistDetailViewModel {
             .flatMap { $0["itemSectionRenderer"] as? [String: Any] }
             .flatMap { ($0["contents"] as? [[String: Any]])?.first }
             ?? firstTabSectionInner
+
+        // YTM serves musicEditablePlaylistDetailHeaderRenderer only for
+        // playlists the signed-in user owns — the editability signal. The
+        // header isn't guaranteed to be the first item of the first
+        // section, so search the whole page.
+        let isEditable = Self.containsEditablePlaylistHeader(in: json)
 
         let headerRenderer: [String: Any]? =
             firstTabSection?["musicResponsiveHeaderRenderer"] as? [String: Any]
@@ -364,8 +382,24 @@ extension PlaylistDetailViewModel {
             duration: duration,
             thumbnailUrl: thumbnailUrl,
             playlistId: playlistId,
-            songs: songs
+            songs: songs,
+            isEditable: isEditable
         )
+    }
+
+    /// True when `musicEditablePlaylistDetailHeaderRenderer` appears anywhere
+    /// in the page JSON — YTM only sends it for playlists the user owns.
+    static func containsEditablePlaylistHeader(in value: Any) -> Bool {
+        var stack: [Any] = [value]
+        while let node = stack.popLast() {
+            if let dict = node as? [String: Any] {
+                if dict["musicEditablePlaylistDetailHeaderRenderer"] != nil { return true }
+                stack.append(contentsOf: dict.values)
+            } else if let array = node as? [Any] {
+                stack.append(contentsOf: array)
+            }
+        }
+        return false
     }
 }
 
@@ -396,18 +430,24 @@ struct PlaylistDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            DetailStateContainer(
-                isLoading: viewModel.isLoading,
-                error: viewModel.error,
-                data: viewModel.playlist,
-                noun: "playlist",
-                emptyIcon: "music.note.list"
-            ) { playlist in
-                playlistContent(for: playlist)
+        Group {
+            if let playlist = viewModel.playlist, viewModel.error == nil, !viewModel.isLoading {
+                playlistList(for: playlist)
+            } else {
+                ScrollView {
+                    DetailStateContainer(
+                        isLoading: viewModel.isLoading,
+                        error: viewModel.error,
+                        data: viewModel.playlist,
+                        noun: "playlist",
+                        emptyIcon: "music.note.list"
+                    ) { _ in
+                        EmptyView()
+                    }
+                }
+                .scrollDisabled(true)
             }
         }
-        .scrollDisabled(viewModel.isLoading || viewModel.error != nil || viewModel.playlist == nil)
         .miniPlayerTracksScroll()
         .navigationTitle(viewModel.playlist?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
@@ -427,8 +467,10 @@ struct PlaylistDetailView: View {
         }
         .task {
             guard viewModel.isLoading else { return }
-            await fetchEntity()
+            // load() first: it persists remote editability detected from the
+            // page header, which fetchEntity then picks up for this visit.
             await viewModel.load()
+            await fetchEntity()
         }
         .detailRouteSheet(item: $pendingRoute)
     }
@@ -436,16 +478,23 @@ struct PlaylistDetailView: View {
     private func fetchEntity() async {
         guard !playlistId.isEmpty else { return }
         playlistEntity = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId)
+        print("[PlaylistDetail] entity id=\(playlistId) isEditable=\(playlistEntity?.isEditable ?? false) browseId=\(playlistEntity?.browseId ?? "nil")")
     }
 
+    /// List-based page so songs get QueueView-style long-press drag reorder.
     @ViewBuilder
-    private func playlistContent(for playlist: PlaylistDetailInfo) -> some View {
-        LazyVStack(spacing: 0) {
+    private func playlistList(for playlist: PlaylistDetailInfo) -> some View {
+        List {
             header(for: playlist)
-                .padding(.bottom, 8)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
 
             if viewModel.autoRoute != nil {
                 sortControls
+                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             if playlist.songs.isEmpty {
@@ -455,9 +504,131 @@ struct PlaylistDetailView: View {
                         .font(.subheadline)
                         .foregroundColor(.secondary)
                 }
+                .frame(maxWidth: .infinity)
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+            } else if isEditable {
+                ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
+                    songRow(song: song, index: index, in: playlist, editable: true)
+                }
+                .onMove { moveSongs($0, to: $1, in: playlist) }
             } else {
-                songList(for: playlist)
+                ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
+                    songRow(song: song, index: index, in: playlist, editable: false)
+                }
             }
+        }
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private func songRow(song: SongItem, index: Int, in playlist: PlaylistDetailInfo, editable: Bool) -> some View {
+        let row = SongRowView(song: song, onTap: { playSong(song, in: playlist) }, onNavigate: { pendingRoute = $0 })
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .overlay(alignment: .bottom) {
+                if index < playlist.songs.count - 1 {
+                    Divider()
+                        .padding(.leading, 68)
+                }
+            }
+        if editable {
+            row.onDrag {
+                NSItemProvider(object: song.videoId as NSString)
+            }
+        } else {
+            row
+        }
+    }
+
+    /// Drag-reorder commit: optimistic local reorder, then remote
+    /// `playlist/edit` move (or local map rewrite for device playlists).
+    private func moveSongs(_ source: IndexSet, to destination: Int, in playlist: PlaylistDetailInfo) {
+        guard let movedFrom = source.first,
+              playlist.songs.indices.contains(movedFrom) else { return }
+        var songs = playlist.songs
+        songs.move(fromOffsets: source, toOffset: destination)
+        guard let movedTo = songs.firstIndex(of: playlist.songs[movedFrom]) else { return }
+
+        let moved = songs[movedTo]
+        let successor = movedTo + 1 < songs.count ? songs[movedTo + 1] : nil
+        let predecessor = movedTo > 0 ? songs[movedTo - 1] : nil
+        let reordered = songs
+        viewModel.playlist?.songs = songs
+        print("[PlaylistDetail] move \(movedFrom)→\(destination) movedTo=\(movedTo) "
+            + "movedSetId=\(moved.setVideoId ?? "nil") "
+            + "succSetId=\(successor?.setVideoId ?? "nil") predSetId=\(predecessor?.setVideoId ?? "nil") "
+            + "entityBrowseId=\(playlistEntity?.browseId ?? "nil")")
+
+        Task {
+            do {
+                if playlistEntity?.browseId == nil {
+                    // Local playlist: rewrite map positions.
+                    try await DatabaseService.shared.write { db in
+                        try db.execute(
+                            sql: "DELETE FROM playlist_song_map WHERE playlist_id = ?",
+                            arguments: [playlistId]
+                        )
+                        for (i, song) in reordered.enumerated() {
+                            try PlaylistSongMap(
+                                id: nil, playlistId: playlistId, songId: song.videoId,
+                                position: i, setVideoId: song.setVideoId
+                            ).insert(db, onConflict: .ignore)
+                        }
+                    }
+                    return
+                }
+                guard let movedSetId = moved.setVideoId, !movedSetId.isEmpty else {
+                    await viewModel.load()
+                    return
+                }
+                if let successorSetId = successor?.setVideoId {
+                    try await SyncBridge.mutations.moveInPlaylistBefore(
+                        playlistId: playlistId,
+                        setVideoId: movedSetId,
+                        successorSetVideoId: successorSetId
+                    )
+                } else if successor == nil {
+                    // Landed at the end — a nil successor means "move to end".
+                    try await SyncBridge.mutations.moveInPlaylistBefore(
+                        playlistId: playlistId,
+                        setVideoId: movedSetId
+                    )
+                } else if let predecessorSetId = predecessor?.setVideoId {
+                    try await SyncBridge.mutations.moveInPlaylistAfter(
+                        playlistId: playlistId,
+                        setVideoId: movedSetId,
+                        predecessorSetVideoId: predecessorSetId
+                    )
+                } else {
+                    await viewModel.load()
+                    return
+                }
+                await viewModel.load()
+            } catch {
+                print("[PlaylistDetail] move failed: \(error)")
+                await viewModel.load()
+            }
+        }
+    }
+
+    /// Dumps the first playlist page JSON to the app container for debugging
+    /// parser misses (e.g. a header renderer we don't recognize).
+    static func dumpPageJSON(_ json: [String: Any], playlistId: String) -> String? {
+        do {
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+                ?? FileManager.default.temporaryDirectory
+            let dir = docs.appendingPathComponent("playlist-debug", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let fileURL = dir.appendingPathComponent("\(playlistId)-\(Int(Date().timeIntervalSince1970)).json")
+            let data = try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys])
+            try data.write(to: fileURL)
+            return fileURL.path
+        } catch {
+            return nil
         }
     }
 
@@ -598,40 +769,6 @@ struct PlaylistDetailView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-    }
-
-    @ViewBuilder
-    private func songList(for playlist: PlaylistDetailInfo) -> some View {
-        VStack(spacing: 0) {
-            ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
-                SongRowView(song: song, onTap: { playSong(song, in: playlist) }, onNavigate: { pendingRoute = $0 })
-                .contextMenu {
-                    if isEditable {
-                        Button(role: .destructive) {
-                            Task { await removeSong(song) }
-                        } label: {
-                            Label("Remove from Playlist", systemImage: "minus.circle")
-                        }
-                    }
-                }
-
-                if index < playlist.songs.count - 1 {
-                    Divider()
-                        .padding(.leading, 68)
-                }
-            }
-        }
-    }
-
-    private func removeSong(_ song: SongItem) async {
-        let maps = (try? await DatabaseService.shared.fetchAll(
-            PlaylistSongMap.self,
-            sql: "SELECT * FROM playlist_song_map WHERE playlist_id = ? AND song_id = ? LIMIT 1",
-            arguments: [playlistId, song.videoId]
-        )) ?? []
-        guard let setVideoId = maps.first?.setVideoId else { return }
-        try? await SyncBridge.mutations.removeFromPlaylist(playlistId: playlistId, songId: song.videoId, setVideoId: setVideoId)
-        await viewModel.load()
     }
 
     // MARK: - Actions

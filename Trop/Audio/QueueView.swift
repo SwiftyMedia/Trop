@@ -22,6 +22,7 @@ struct QueueView<ProgressSlider: View>: View {
     var isVideoMode: Bool = false
 
     @State private var showSongMenu = false
+    @State private var isScrolling = false
 
     var body: some View {
         queueContent
@@ -30,11 +31,16 @@ struct QueueView<ProgressSlider: View>: View {
 
     private var backSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 16)
+            .onChanged { _ in
+                // Disable swipe if we're actively scrolling the list
+                guard !isScrolling else { return }
+            }
             .onEnded { value in
                 let isHorizontal = abs(value.translation.width) > abs(value.translation.height)
                 guard value.startLocation.x <= 28,
                       isHorizontal,
-                      value.translation.width > 80 else { return }
+                      value.translation.width > 80,
+                      !isScrolling else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
                     if isVideoMode {
                         np.isVideoMode = false
@@ -77,6 +83,9 @@ struct QueueView<ProgressSlider: View>: View {
                 .environment(\.colorScheme, .dark)
                 .scrollIndicators(.hidden)
                 .layoutPriority(1)
+                .onScrollPhaseChange { _, newPhase in
+                    isScrolling = (newPhase == .tracking || newPhase == .interacting)
+                }
                 .onAppear {
                     if np.queueSongs.indices.contains(np.queueIndex) {
                         proxy.scrollTo(np.queueSongs[np.queueIndex].videoId, anchor: .center)

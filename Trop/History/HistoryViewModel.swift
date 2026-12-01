@@ -44,9 +44,12 @@ final class HistoryView {
         isRemoteLoading = true
         remoteError = nil
         do {
-            let json = try await InnerTubeClient.tropShared.browse(browseId: "FEmusic_history")
-            let sections = Self.parseRemoteHistory(from: json)
-            remoteSections = sections
+            let page = try await InnerTubeClient.tropShared.musicHistory()
+            let total = page.sections.reduce(0) { $0 + $1.items.count }
+            Log.historyView.notice("Remote history: \(page.sections.count) sections, \(total) items")
+            remoteSections = page.sections.map { section in
+                (section.title, section.items.map { Self.songItem(from: $0.song) })
+            }
         } catch {
             Log.historyView.error("Failed to load remote history: \(error)")
             remoteError = error
@@ -97,51 +100,19 @@ final class HistoryView {
 
     // MARK: - Remote history parse
 
-    private static func parseRemoteHistory(from json: [String: Any]) -> [(title: String, songs: [SongItem])] {
-        guard let contents = json["contents"] as? [String: Any] else {
-            Log.historyView.debug("No 'contents' in response, keys: \(json.keys.sorted())")
-            return []
-        }
-        guard contents["singleColumnBrowseResultsRenderer"] is [String: Any],
-              let shelfList = BrowseLens.browseSections(json) else {
-            Log.historyView.debug("Couldn't navigate to sectionListRenderer.contents")
-            return []
-        }
-
-        var sections: [(title: String, songs: [SongItem])] = []
-
-        for shelfDict in shelfList {
-            guard let shelf = shelfDict["musicShelfRenderer"] as? [String: Any] else {
-                Log.historyView.debug("Skipping non-musicShelfRenderer: \(shelfDict.keys.sorted())")
-                continue
-            }
-
-            let title = extractShelfTitle(shelf) ?? "Unknown"
-            guard let items = shelf["contents"] as? [[String: Any]] else { continue }
-
-            var songs: [SongItem] = []
-            for itemDict in items {
-                guard let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any] else { continue }
-                if let song = SongItem.from(renderer) {
-                    songs.append(song)
-                }
-            }
-
-            if !songs.isEmpty {
-                sections.append((title, songs))
-            }
-        }
-
-        return sections
-    }
-
-    private static func extractShelfTitle(_ shelf: [String: Any]) -> String? {
-        guard let titleDict = shelf["title"] as? [String: Any],
-              let runs = titleDict["runs"] as? [[String: Any]],
-              let first = runs.first,
-              let text = first["text"] as? String else {
-            return nil
-        }
-        return text
+    private static func songItem(from song: ParsedSong) -> SongItem {
+        SongItem(
+            videoId: song.videoId,
+            title: song.title,
+            artists: song.artists.enumerated().map { index, name in
+                let id = song.artistIds.indices.contains(index) ? song.artistIds[index] : nil
+                return YTArtist(name: name, id: id?.isEmpty == false ? id : nil)
+            },
+            album: song.album,
+            albumId: song.albumId,
+            duration: song.duration,
+            thumbnailUrl: song.thumbnailUrl,
+            isExplicit: false
+        )
     }
 }

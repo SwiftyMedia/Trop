@@ -25,12 +25,12 @@
       ],
       "versions": [
         {
-          "version": "0.0.5",
-          "buildVersion": "4",
-          "date": "2026-11-14T12:11:47Z",
-          "localizedDescription": "## What's Changed\n* feat: add YouTube comment section for songs (#20) by @lawrence-millard in https://github.com/SwiftyMedia/Trop/pull/27\n\n\n**Full Changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.4...v0.0.5\n\n[Discord](https://discord.gg/QrMwZAfU97)",
-          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.5/Trop.ipa",
-          "size": 35924605,
+          "version": "0.0.6",
+          "buildVersion": "5",
+          "date": "2026-12-01T16:12:32Z",
+          "localizedDescription": "## What's Changed\n* Qol by @686udjie in https://github.com/SwiftyMedia/Trop/pull/32\n* feat: playlist reorder, watch history, search suggestions, artist shelves, and UI fixes by @686udjie in https://github.com/SwiftyMedia/Trop/pull/33\n\n\n**Full Changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.5...v0.0.6\n\n[Discord](https://discord.gg/QrMwZAfU97)",
+          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.6/Trop.ipa",
+          "size": 36160954,
           "minOSVersion": "26.0"
         }
       ]

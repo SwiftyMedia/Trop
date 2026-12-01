@@ -61,7 +61,7 @@ struct SearchView: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(settings.accentColor)
                 TextField("Search", text: $viewModel.fieldText)
                     .focused($fieldFocused)
                     .submitLabel(.search)
@@ -195,7 +195,7 @@ struct SearchView: View {
                     } label: {
                         HStack(spacing: 12) {
                             Image(systemName: "magnifyingglass")
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(settings.accentColor)
                             Text(suggestion.text)
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)

@@ -54,15 +54,6 @@ final class PlaylistDetailViewModel {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
             let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
             let parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
-            print("[PlaylistDetail] load playlistId=\(playlistId) parsed.isEditable=\(parsed.isEditable) songs=\(parsed.songs.count)")
-            if !parsed.isEditable, let path = PlaylistDetailView.dumpPageJSON(firstPage, playlistId: playlistId) {
-                print("[PlaylistDetail] page dumped to \(path)")
-            }
-            if !parsed.songs.isEmpty, parsed.songs.allSatisfy({ $0.setVideoId == nil }),
-               let row = rows.first,
-               let path = PlaylistDetailView.dumpPageJSON(["row": row], playlistId: "\(playlistId)-row") {
-                print("[PlaylistDetail] first row dumped to \(path) (no setVideoId extracted)")
-            }
 
             // Persist songs to the song table so they become searchable in the library
             let pid = playlistId
@@ -409,7 +400,6 @@ struct PlaylistDetailView: View {
     let playlistId: String
     @State private var viewModel: PlaylistDetailViewModel
     @State private var playlistEntity: PlaylistEntity?
-    @State private var showAddSongs = false
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
 
@@ -451,20 +441,6 @@ struct PlaylistDetailView: View {
         .miniPlayerTracksScroll()
         .navigationTitle(viewModel.playlist?.title ?? "")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isEditable {
-                ToolbarItem(placement: .primaryAction) {
-                                        Button(action: { showAddSongs = true }, label: {
-                        Image(systemName: "plus")
-                    })
-                }
-            }
-        }
-        .sheet(isPresented: $showAddSongs) {
-            AddSongToPlaylistView(playlistId: playlistId) {
-                await viewModel.load()
-            }
-        }
         .task {
             guard viewModel.isLoading else { return }
             // load() first: it persists remote editability detected from the
@@ -478,7 +454,6 @@ struct PlaylistDetailView: View {
     private func fetchEntity() async {
         guard !playlistId.isEmpty else { return }
         playlistEntity = try? await DatabaseService.shared.fetchOne(PlaylistEntity.self, key: playlistId)
-        print("[PlaylistDetail] entity id=\(playlistId) isEditable=\(playlistEntity?.isEditable ?? false) browseId=\(playlistEntity?.browseId ?? "nil")")
     }
 
     /// List-based page so songs get QueueView-style long-press drag reorder.
@@ -558,10 +533,6 @@ struct PlaylistDetailView: View {
         let predecessor = movedTo > 0 ? songs[movedTo - 1] : nil
         let reordered = songs
         viewModel.playlist?.songs = songs
-        print("[PlaylistDetail] move \(movedFrom)→\(destination) movedTo=\(movedTo) "
-            + "movedSetId=\(moved.setVideoId ?? "nil") "
-            + "succSetId=\(successor?.setVideoId ?? "nil") predSetId=\(predecessor?.setVideoId ?? "nil") "
-            + "entityBrowseId=\(playlistEntity?.browseId ?? "nil")")
 
         Task {
             do {
@@ -609,7 +580,6 @@ struct PlaylistDetailView: View {
                 }
                 await viewModel.load()
             } catch {
-                print("[PlaylistDetail] move failed: \(error)")
                 await viewModel.load()
             }
         }
@@ -636,26 +606,29 @@ struct PlaylistDetailView: View {
     private func header(for playlist: PlaylistDetailInfo) -> some View {
         VStack(spacing: 12) {
             // Playlist artwork
-            if let thumbnailUrl = playlist.thumbnailUrl {
-                HeroArtworkView(url: thumbnailUrl)
-            } else {
-                let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)
-                if songArtwork.count >= 4 {
-                    ArtworkMosaicView(urls: songArtwork)
-                } else if let firstArtwork = songArtwork.first {
-                    HeroArtworkView(url: firstArtwork)
+            Group {
+                if let thumbnailUrl = playlist.thumbnailUrl {
+                    HeroArtworkView(url: thumbnailUrl)
                 } else {
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        .frame(width: 200, height: 200)
-                        .overlay(
-                            Image(systemName: "music.note.list")
-                                .font(.system(size: 60))
-                                .foregroundColor(.white.opacity(0.8))
-                        )
-                        .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+                    let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)
+                    if songArtwork.count >= 4 {
+                        ArtworkMosaicView(urls: songArtwork)
+                    } else if let firstArtwork = songArtwork.first {
+                        HeroArtworkView(url: firstArtwork)
+                    } else {
+                        RoundedRectangle(cornerRadius: 12)
+                            .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
+                            .frame(width: 200, height: 200)
+                            .overlay(
+                                Image(systemName: "music.note.list")
+                                    .font(.system(size: 60))
+                                    .foregroundColor(.white.opacity(0.8))
+                            )
+                            .shadow(color: .black.opacity(0.2), radius: 12, y: 4)
+                    }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .center)
 
             // Playlist title
             Text(playlist.title)
@@ -715,7 +688,7 @@ struct PlaylistDetailView: View {
 
     @ViewBuilder
     private func authorRow(name: String, avatarUrl: String?) -> some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             if let avatarUrl {
                 AsyncImageView(url: avatarUrl)
                     .frame(width: 24, height: 24)
@@ -730,6 +703,7 @@ struct PlaylistDetailView: View {
                 .fontWeight(.medium)
                 .foregroundColor(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
     }
 
     @ViewBuilder
@@ -738,7 +712,7 @@ struct PlaylistDetailView: View {
             Spacer()
             switch viewModel.autoRoute {
             case .likedSongs:
-                Picker("Sort", selection: Binding(
+                Picker("", selection: Binding(
                     get: { viewModel.autoSongSort },
                     set: { viewModel.autoSongSort = $0 }
                 )) {
@@ -751,7 +725,7 @@ struct PlaylistDetailView: View {
                     Task { await viewModel.load() }
                 }
             case .topSongs:
-                Picker("Period", selection: Binding(
+                Picker("", selection: Binding(
                     get: { viewModel.autoTopPeriod },
                     set: { viewModel.autoTopPeriod = $0 }
                 )) {
@@ -793,117 +767,5 @@ struct PlaylistDetailView: View {
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
         return parts
-    }
-}
-
-// MARK: - Add Song to Playlist Sheet
-
-struct AddSongToPlaylistView: View {
-    let playlistId: String
-    let onDone: () async -> Void
-
-    @Environment(\.dismiss) private var dismiss
-    @State private var songs: [SongEntity] = []
-    @State private var searchText = ""
-    @State private var isLoading = true
-    @State private var addingIds = Set<String>()
-
-    private var filteredSongs: [SongEntity] {
-        if searchText.isEmpty { return songs }
-        let q = searchText.lowercased()
-        return songs.filter {
-            $0.title.lowercased().contains(q) ||
-            ($0.artistName?.lowercased().contains(q) ?? false)
-        }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView(LocalizedStringKey("Loading songs..."))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if songs.isEmpty {
-                    ContentUnavailableView(
-                        "No songs found",
-                        systemImage: "music.note",
-                        description: Text("Songs you like will appear here")
-                    )
-                } else {
-                    List {
-                        ForEach(filteredSongs, id: \.id) { song in
-                            HStack(spacing: 12) {
-                                AsyncImageView(url: song.thumbnailUrl)
-                                    .frame(width: 40, height: 40)
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(song.title)
-                                        .font(.subheadline)
-                                        .fontWeight(.medium)
-                                        .lineLimit(1)
-                                    if let artist = song.artistName {
-                                        Text(artist)
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-
-                                Spacer()
-
-                                if addingIds.contains(song.id) {
-                                    ProgressView()
-                                } else {
-                                    Button("Add") {
-                                        Task { await addSong(song) }
-                                    }
-                                    .font(.subheadline)
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                    .searchable(text: $searchText, prompt: "Search songs")
-                }
-            }
-            .navigationTitle("Add Songs")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .task {
-                await loadSongs()
-            }
-        }
-    }
-
-    private func loadSongs() async {
-        defer { isLoading = false }
-        do {
-            // Fetch songs that have actual titles
-            songs = try await DatabaseService.shared.fetchAll(
-                SongEntity.self,
-                sql: "SELECT * FROM song WHERE title != '' ORDER BY create_date DESC LIMIT 200"
-            )
-        } catch {
-            Log.addSong.error("Failed to load songs: \(error)")
-        }
-    }
-
-    private func addSong(_ song: SongEntity) async {
-        addingIds.insert(song.id)
-        do {
-            try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: song.id)
-            await onDone()
-            dismiss()
-        } catch {
-            Log.addSong.error("Failed to add song: \(error)")
-        }
-        addingIds.remove(song.id)
     }
 }

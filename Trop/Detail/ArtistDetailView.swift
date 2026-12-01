@@ -100,20 +100,17 @@ extension ArtistDetailViewModel {
         }
 
         // --- Sections ---
+        // Song rows: shared shelf parser handles both the flat `contents`
+        // and nested `content.musicShelfContentsRenderer` shapes.
+        for itemDict in YouTubeMusicShelfParser.songItems(in: json) {
+            if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
+               let song = SongItem.from(renderer) {
+                songs.append(song)
+            }
+        }
+
         if let sections = BrowseLens.browseSections(json) {
-
             for sectionDict in sections {
-                // musicShelfRenderer typically contains a list of songs
-                if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any],
-                   let items = shelf["contents"] as? [[String: Any]] {
-                    for itemDict in items {
-                        if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-                           let song = SongItem.from(renderer) {
-                            songs.append(song)
-                        }
-                    }
-                }
-
                 // musicCarouselShelfRenderer holds albums, singles, videos,
                 // playlists and related artists — classified per shelf below.
                 if let carousel = sectionDict["musicCarouselShelfRenderer"] as? [String: Any],

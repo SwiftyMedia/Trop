@@ -32,6 +32,10 @@ actor CookieStore {
         await state()?.dataSyncId
     }
 
+    func cookieString() async -> String? {
+        await state()?.cookie
+    }
+
     func isLoggedIn() async -> Bool {
         await state()?.isLoggedIn ?? false
     }

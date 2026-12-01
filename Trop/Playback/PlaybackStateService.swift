@@ -11,9 +11,8 @@ import GRDB
 actor PlaybackStateService {
     nonisolated static let shared = PlaybackStateService()
     private let db = DatabaseService.shared
-    private let innerTube = InnerTubeClient.tropShared
 
-    private let historyDurationThreshold: TimeInterval = 30
+    private let historyDurationThreshold: TimeInterval = 10
     private var currentVideoId: String?
     private var playbackStartTime: Date?
     private var isTracking = false
@@ -151,30 +150,28 @@ actor PlaybackStateService {
                 Log.playbackState.debug("Total play time incremented (+\(banked)ms)")
             }
 
-            let trackingUrl = await getCachedTrackingUrl(videoId: videoId)
-            if let trackingUrl {
-                Log.playbackState.debug("Sending playback to YTM for tracking")
-                Task {
-                    do {
-                        try await InnerTubeClient.tropShared.registerPlayback(trackingUrl: trackingUrl)
-                    } catch {
-                        Log.playbackState.error("YTM playback registration failed: \(error)")
-                    }
+            // History beacons only count when minted by the WEB_REMIX player —
+            // VISIONOS/IOS stats URLs are accepted (204) but never recorded.
+            // recordWatchAndTime fires both stats signals from one /player
+            // fetch: api/stats/playback writes the FEmusic_history row and
+            // api/stats/watchtime carries the real play time (verified live —
+            // the watchtime beacon alone never lands in history).
+            let watchedSeconds = max(1, Int(playTimeMs / 1000))
+            Task {
+                do {
+                    try await InnerTubeClient.tropShared.recordWatchAndTime(
+                        videoId: videoId,
+                        watchedSeconds: watchedSeconds,
+                        client: .webRemix
+                    )
+                    Log.registerPlayback.notice("YTM watch recorded for \(videoId) (\(watchedSeconds)s)")
+                } catch {
+                    Log.registerPlayback.error("YTM watch record failed for \(videoId): \(error)")
                 }
-            } else {
-                Log.playbackState.debug("No cached tracking URL for videoId=\(videoId) — skipping YTM registration")
             }
         } catch {
             Log.playbackState.error("Failed to record playback: \(error)")
         }
-    }
-
-    private func getCachedTrackingUrl(videoId: String) async -> String? {
-        if let format = try? await db.fetchOne(FormatEntity.self, key: videoId),
-           let url = format.playbackUrl {
-            return url
-        }
-        return nil
     }
 
     private func reset() {

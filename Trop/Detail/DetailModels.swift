@@ -48,6 +48,9 @@ struct PlaylistDetailInfo {
     var thumbnailUrl: String?
     var playlistId: String
     var songs: [SongItem]
+    /// True when the page served `musicEditablePlaylistDetailHeaderRenderer`
+    /// — i.e. a playlist the signed-in user owns and can edit remotely.
+    var isEditable: Bool = false
 }
 
 /// Parsed detail data for a podcast page.

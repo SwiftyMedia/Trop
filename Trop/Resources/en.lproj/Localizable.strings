@@ -69,7 +69,6 @@
 "Competing" = "Competing";
 "Connect external services to enhance your experience." = "Connect external services to enhance your experience.";
 "Connect to enable Spotify Canvas" = "Connect to enable Spotify Canvas";
-"Connect to enable scrobbling" = "Connect to enable scrobbling";
 "Connect to show listening activity" = "Connect to show listening activity";
 "Content" = "Content";
 "Content & Lyrics" = "Content & Lyrics";
@@ -138,7 +137,6 @@
 "Edit playlist" = "Edit playlist";
 "Electronic" = "Electronic";
 "Enable Discord RPC" = "Enable Discord RPC";
-"Enable Scrobbling" = "Enable Scrobbling";
 "Energize" = "Energize";
 "Energy" = "Energy";
 "Episodes" = "Episodes";
@@ -190,8 +188,6 @@
 "Keep Listening" = "Keep Listening";
 "Label" = "Label";
 "Last week" = "Last week";
-"Last.fm" = "Last.fm";
-"Last.fm Login" = "Last.fm Login";
 "Left" = "Left";
 "Lesser-known related tracks" = "Lesser-known related tracks";
 "Library" = "Library";
@@ -227,7 +223,6 @@
 "Lyrics Providers" = "Lyrics Providers";
 "Lyrics not found" = "Lyrics not found";
 "March" = "March";
-"Maximum delay before scrobbling (30–360s)." = "Maximum delay before scrobbling (30–360s).";
 "Maximum number of characters exceeded" = "Maximum number of characters exceeded";
 "May" = "May";
 "Medium" = "Medium";
@@ -279,7 +274,6 @@
 "Options" = "Options";
 "Party" = "Party";
 "Percent (30–95)" = "Percent (30–95)";
-"Percentage of track to play before scrobbling." = "Percentage of track to play before scrobbling.";
 "Period" = "Period";
 "Persist Queue" = "Persist Queue";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";
@@ -345,10 +339,6 @@
 "Save songs for offline listening from the player menu, or enable auto-download when you like a track." = "Save songs for offline listening from the player menu, or enable auto-download when you like a track.";
 "Save to Library" = "Save to Library";
 "Saved" = "Saved";
-"Scrobble Configuration" = "Scrobble Configuration";
-"Scrobble Delay" = "Scrobble Delay";
-"Scrobble Delay Limit" = "Scrobble Delay Limit";
-"Scrobble Percent" = "Scrobble Percent";
 "Search" = "Search";
 "Search Online" = "Search Online";
 "Search failed" = "Search failed";
@@ -415,7 +405,6 @@
 "Sync Albums" = "Sync Albums";
 "Sync Artists" = "Sync Artists";
 "Sync Liked Songs" = "Sync Liked Songs";
-"Sync Likes to Last.fm" = "Sync Likes to Last.fm";
 "Sync Playlists" = "Sync Playlists";
 "Sync Podcasts" = "Sync Podcasts";
 "Sync playlist" = "Sync playlist";
@@ -440,7 +429,6 @@
 "Track Play History" = "Track Play History";
 "Track Search History" = "Track Search History";
 "Tracks" = "Tracks";
-"Tracks shorter than this will not be scrobbled (10–60s)." = "Tracks shorter than this will not be scrobbled (10–60s).";
 "Treble Boost" = "Treble Boost";
 "Treble Reducer" = "Treble Reducer";
 "Trending" = "Trending";

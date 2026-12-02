@@ -17,22 +17,7 @@ struct ContentView: View {
     @State private var scrollState = MiniPlayerScrollState()
 
     var body: some View {
-        tabBar
-            .tabBarMinimizeBehavior(.never)
-            .tabViewBottomAccessory(isEnabled: nowPlaying.isBarPresented) {
-                MiniPlayerBarView(onExpand: {
-                    // Dismiss the keyboard before expanding the player so the reveal is visible on the first tap.
-                    UIApplication.shared.sendAction(
-                        #selector(UIResponder.resignFirstResponder),
-                        to: nil,
-                        from: nil,
-                        for: nil
-                    )
-                    withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
-                        isExpanded = true
-                    }
-                })
-            }
+        tabBarWithAccessory
             .background {
                 backgroundLayer
             }
@@ -69,6 +54,44 @@ struct ContentView: View {
             }
         }
         .simultaneousGesture(backSwipeGesture)
+    }
+
+    /// The native bottom accessory is only available on iOS 26.1+. On 26.0,
+    /// fall back to a safe-area inset above the tab bar.
+    @ViewBuilder
+    private var tabBarWithAccessory: some View {
+        if #available(iOS 26.1, *) {
+            tabBar
+                .tabBarMinimizeBehavior(.never)
+                .tabViewBottomAccessory(isEnabled: nowPlaying.isBarPresented) {
+                    miniPlayerAccessory
+                }
+        } else {
+            tabBar
+                .tabBarMinimizeBehavior(.never)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if nowPlaying.isBarPresented {
+                        miniPlayerAccessory
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 8)
+                    }
+                }
+        }
+    }
+
+    private var miniPlayerAccessory: some View {
+        MiniPlayerBarView(onExpand: {
+            // Dismiss the keyboard before expanding the player so the reveal is visible on the first tap.
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil,
+                from: nil,
+                for: nil
+            )
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) {
+                isExpanded = true
+            }
+        })
     }
 
     @ViewBuilder

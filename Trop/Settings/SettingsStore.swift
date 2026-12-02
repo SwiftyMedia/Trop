@@ -108,12 +108,6 @@ struct AccentPreset: Identifiable, Hashable {
 
     var id: String { name }
 
-    /// The pre-baked alternate app icon matching this accent, or nil when
-    /// the accent equals the default.
-    var alternateIconName: String? {
-        nil
-    }
-
     static let all: [AccentPreset] = [
         AccentPreset(name: "Red", color: Color(red: 0.91, green: 0.22, blue: 0.22)),
         AccentPreset(name: "Blue", color: Color(red: 0, green: 0.48, blue: 1)),

@@ -12,9 +12,6 @@ struct IntegrationsSettingsView: View {
                 SettingsNavigationRow("Discord", icon: "gamecontroller") {
                     DiscordSettingsView()
                 }
-                SettingsNavigationRow("Last.fm", icon: "music.note") {
-                    LastFMSettingsView()
-                }
                 SettingsNavigationRow("Canvas", icon: "film") {
                     CanvasSettingsView()
                 }

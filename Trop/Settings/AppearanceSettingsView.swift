@@ -28,7 +28,7 @@ struct AppearanceSettingsView: View {
                 LazyVGrid(columns: columns, spacing: 14) {
                     ForEach(AccentPreset.all) { preset in
                         Button {
-                            applyAppIcon(for: preset)
+                            settings.accentName = preset.name
                         } label: {
                             ZStack {
                                 Circle()
@@ -86,20 +86,5 @@ struct AppearanceSettingsView: View {
         .navigationTitle("Appearance")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
-    }
-
-    /// Applies the selected accent and selects its bundled alternate app icon.
-    private func applyAppIcon(for preset: AccentPreset) {
-        settings.accentName = preset.name
-
-        guard UIApplication.shared.supportsAlternateIcons else { return }
-        let target = preset.alternateIconName
-        guard UIApplication.shared.alternateIconName != target else { return }
-
-        UIApplication.shared.setAlternateIconName(target) { error in
-            if let error {
-                Log.settings.error("Failed to set alternate icon '\(target ?? "nil")': \(error)")
-            }
-        }
     }
 }

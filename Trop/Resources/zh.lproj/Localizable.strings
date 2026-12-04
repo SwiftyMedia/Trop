@@ -22,6 +22,7 @@
 "Add to the queue, next in line" = "添加到队列下一首";
 "Adjust the sound with presets or a custom curve." = "使用预设或自定义曲线调整声音。";
 "Advanced Mode" = "高级模式";
+"Advanced options" = "高级选项";
 "AirPlay" = "AirPlay";
 "Album" = "专辑";
 "Album Art" = "专辑封面";
@@ -151,6 +152,7 @@
 "Expires in" = "剩余有效期";
 "Explore" = "探索";
 "Explore failed" = "探索加载失败";
+"Fade out in final minute" = "在最后一分钟淡出";
 "Failed to report comment" = "未能报告评论";
 "Fans Also Like" = "喜欢这些的用户也喜欢";
 "Featured" = "精选";
@@ -180,6 +182,7 @@
 "History" = "历史记录";
 "Home" = "主页";
 "Home Feed" = "主页动态";
+"Hour" = "小时";
 "ITAG" = "ITAG";
 "Idle" = "空闲";
 "Include explicit" = "包含成人内容";
@@ -234,6 +237,7 @@
 "Metal" = "金属";
 "Minimum Duration" = "最短时长";
 "Minimum Track Duration" = "最短歌曲时长";
+"Minute" = "分钟";
 "Minutes" = "分钟";
 "Misinformation" = "虚假信息";
 "Mixed for you" = "为你混配";
@@ -330,6 +334,7 @@
 "Report" = "举报";
 "Report comment" = "报告评论";
 "Report submitted" = "举报已提交";
+"Reset" = "重置";
 "Reset offset" = "重置偏移";
 "Results" = "结果";
 "Retry" = "重试";
@@ -352,6 +357,7 @@
 "Select" = "选择";
 "Select All" = "全选";
 "September" = "九月";
+"Set as default" = "设为默认";
 "Settings" = "设置";
 "Sexual content" = "色情内容";
 "Share" = "分享";
@@ -394,10 +400,13 @@
 "Spotify Canvas" = "Spotify 动态画布";
 "Spotify Login" = "Spotify 登录";
 "Standard (64–96 kbps)" = "标准（64–96 kbps）";
+"Start" = "开始";
 "Start Radio" = "开始电台";
 "State Template" = "状态模板";
 "Stats" = "统计";
 "Status" = "状态";
+"Stop at end of current song" = "在当前歌曲结束后停止";
+"Stop timer at end of current song when timer ends" = "定时结束后在当前歌曲末尾停止";
 "Stopping…" = "正在停止…";
 "Stream" = "串流";
 "Style" = "样式";
@@ -441,6 +450,7 @@
 "Trending" = "热门趋势";
 "Trending songs for you" = "为你推荐的热门歌曲";
 "Try again later." = "请稍后重试。";
+"Turn Off" = "关闭";
 "URL" = "网址";
 "Unlike" = "取消喜欢";
 "Unpin" = "取消置顶";

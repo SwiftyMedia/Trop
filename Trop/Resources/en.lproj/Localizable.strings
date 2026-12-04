@@ -22,6 +22,7 @@
 "Add to the queue, next in line" = "Add to the queue, next in line";
 "Adjust the sound with presets or a custom curve." = "Adjust the sound with presets or a custom curve.";
 "Advanced Mode" = "Advanced Mode";
+"Advanced options" = "Advanced options";
 "AirPlay" = "AirPlay";
 "Album" = "Album";
 "Album Art" = "Album Art";
@@ -151,6 +152,7 @@
 "Expires in" = "Expires in";
 "Explore" = "Explore";
 "Explore failed" = "Explore failed";
+"Fade out in final minute" = "Fade out in final minute";
 "Failed to report comment" = "Failed to report comment";
 "Fans Also Like" = "Fans Also Like";
 "Featured" = "Featured";
@@ -180,6 +182,7 @@
 "History" = "History";
 "Home" = "Home";
 "Home Feed" = "Home Feed";
+"Hour" = "Hour";
 "ITAG" = "ITAG";
 "Idle" = "Idle";
 "Include explicit" = "Include explicit";
@@ -234,6 +237,7 @@
 "Metal" = "Metal";
 "Minimum Duration" = "Minimum Duration";
 "Minimum Track Duration" = "Minimum Track Duration";
+"Minute" = "Minute";
 "Minutes" = "Minutes";
 "Misinformation" = "Misinformation";
 "Mixed for you" = "Mixed for you";
@@ -330,6 +334,7 @@
 "Report" = "Report";
 "Report comment" = "Report comment";
 "Report submitted" = "Report submitted";
+"Reset" = "Reset";
 "Reset offset" = "Reset offset";
 "Results" = "Results";
 "Retry" = "Retry";
@@ -352,6 +357,7 @@
 "Select" = "Select";
 "Select All" = "Select All";
 "September" = "September";
+"Set as default" = "Set as default";
 "Settings" = "Settings";
 "Sexual content" = "Sexual content";
 "Share" = "Share";
@@ -394,10 +400,13 @@
 "Spotify Canvas" = "Spotify Canvas";
 "Spotify Login" = "Spotify Login";
 "Standard (64–96 kbps)" = "Standard (64–96 kbps)";
+"Start" = "Start";
 "Start Radio" = "Start Radio";
 "State Template" = "State Template";
 "Stats" = "Stats";
 "Status" = "Status";
+"Stop at end of current song" = "Stop at end of current song";
+"Stop timer at end of current song when timer ends" = "Stop timer at end of current song when timer ends";
 "Stopping…" = "Stopping…";
 "Stream" = "Stream";
 "Style" = "Style";
@@ -441,6 +450,7 @@
 "Trending" = "Trending";
 "Trending songs for you" = "Trending songs for you";
 "Try again later." = "Try again later.";
+"Turn Off" = "Turn Off";
 "URL" = "URL";
 "Unlike" = "Unlike";
 "Unpin" = "Unpin";

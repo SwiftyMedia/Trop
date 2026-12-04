@@ -3,7 +3,7 @@
 //  Trop
 //
 //  Stops playback after a chosen duration or at the end of the current track,
-//  with a short volume fade so the stop is not abrupt.
+// Created by lawrence-millard  on 09/11/2026
 //
 
 import Combine
@@ -21,22 +21,18 @@ final class SleepTimerController {
         case endOfTrack
     }
 
-    static let presetMinutes = [5, 10, 15, 30, 45, 60]
-    static let fadeDuration: TimeInterval = 15
-    static let customMinutesRange = 1...180
+    /// Length of the fade-out applied before playback stops.
+    nonisolated static let fadeDuration: TimeInterval = 60
+    /// Valid duration range: 1 minute through 23 h 59 min.
+    nonisolated static let durationRange = 1...(24 * 60 - 1)
 
     private(set) var mode: Mode = .off
-    private(set) var firesAt: Date?
     private(set) var remainingSeconds: TimeInterval = 0
     private(set) var isFading = false
+    private(set) var finishCurrentSong = false
+    private(set) var fadeOut = false
 
     var isActive: Bool { mode != .off }
-
-    /// True while end-of-track mode is armed (before it fires).
-    var stopsAtEndOfTrack: Bool {
-        if case .endOfTrack = mode { return true }
-        return false
-    }
 
     /// Subtitle for menu rows / indicators.
     var statusText: String {
@@ -46,9 +42,6 @@ final class SleepTimerController {
         case .endOfTrack:
             return NSLocalizedString("End of Track", comment: "Sleep timer end of track")
         case .duration:
-            if isFading {
-                return NSLocalizedString("Stopping…", comment: "Sleep timer fading out")
-            }
             return Self.formatRemaining(remainingSeconds)
         }
     }
@@ -56,34 +49,51 @@ final class SleepTimerController {
     private var fireTask: Task<Void, Never>?
     private var fadeTask: Task<Void, Never>?
     private var isPerformingSleepStop = false
+    private var fadeStartVolume: Double = 1
+    private var fadeWindow: TimeInterval = SleepTimerController.fadeDuration
 
     private init() {}
 
     // MARK: - Public API
 
+    nonisolated static func clamped(minutes: Int) -> Int {
+        min(max(minutes, durationRange.lowerBound), durationRange.upperBound)
+    }
+
     func turnOff() {
         cancelFade(restoreVolume: isFading)
-        clear()
+        reset()
     }
 
-    func start(minutes: Int) {
-        let clamped = min(max(minutes, Self.customMinutesRange.lowerBound), Self.customMinutesRange.upperBound)
+    func start(minutes: Int, finishCurrentSong: Bool = false, fadeOut: Bool = true) {
+        let clampedMinutes = Self.clamped(minutes: minutes)
         cancelFade(restoreVolume: isFading)
-        clearTasks()
-        mode = .duration(minutes: clamped)
-        let deadline = Date().addingTimeInterval(TimeInterval(clamped * 60))
-        firesAt = deadline
+        reset()
+
+        self.finishCurrentSong = finishCurrentSong
+        self.fadeOut = fadeOut
+        fadeWindow = min(Self.fadeDuration, TimeInterval(clampedMinutes * 60))
+        mode = .duration(minutes: clampedMinutes)
+
+        let deadline = Date().addingTimeInterval(TimeInterval(clampedMinutes * 60))
         remainingSeconds = deadline.timeIntervalSinceNow
         scheduleFire(at: deadline)
-        Log.player.info("Sleep timer set for \(clamped) minutes")
+
+        Log.player.info(
+            "Sleep timer set for \(clampedMinutes) minutes "
+                + "(fadeOut: \(fadeOut), finishCurrentSong: \(finishCurrentSong))"
+        )
     }
 
-    func startEndOfTrack() {
+    func startEndOfTrack(fadeOut: Bool = false) {
         cancelFade(restoreVolume: isFading)
-        clearTasks()
+        reset()
+
+        self.fadeOut = fadeOut
         mode = .endOfTrack
-        firesAt = nil
-        remainingSeconds = 0
+        if fadeOut {
+            startTrackFade()
+        }
         Log.player.info("Sleep timer set to end of track")
     }
 
@@ -91,12 +101,12 @@ final class SleepTimerController {
     /// auto-advance / repeat should be suppressed and playback left stopped.
     func handleTrackEnded() -> Bool {
         if isFading {
-            finishStop(restoreVolume: true)
+            stopPlayback(restoreVolume: true)
             return true
         }
         guard case .endOfTrack = mode else { return false }
         Log.player.info("Sleep timer stopped at end of track")
-        finishStop(restoreVolume: true)
+        stopPlayback(restoreVolume: true)
         return true
     }
 
@@ -106,10 +116,10 @@ final class SleepTimerController {
         guard isFading, !isPerformingSleepStop else { return }
         Log.player.info("Sleep timer fade cancelled by user interaction")
         cancelFade(restoreVolume: true)
-        clear()
+        reset()
     }
 
-    // MARK: - Internals
+    // MARK: - Countdown
 
     private func scheduleFire(at date: Date) {
         fireTask?.cancel()
@@ -118,54 +128,104 @@ final class SleepTimerController {
                 guard let self else { return }
                 let remaining = date.timeIntervalSinceNow
                 self.remainingSeconds = max(0, remaining)
+
                 if remaining <= 0 {
-                    self.fireTimed()
+                    self.handleDurationElapsed()
                     return
                 }
-                let chunk = min(1.0, remaining)
+
+                if self.shouldFadeBeforeDeadline(remaining: remaining) {
+                    self.isFading = true
+                    self.fadeStartVolume = SettingsStore.shared.playerVolume
+                }
+                if self.isFading && !self.finishCurrentSong {
+                    self.applyFade(remaining: remaining, window: self.fadeWindow)
+                }
+
+                let chunk = min(0.25, remaining)
                 try? await Task.sleep(nanoseconds: UInt64(chunk * 1_000_000_000))
             }
         }
     }
 
-    private func fireTimed() {
-        guard case .duration = mode, !isFading else { return }
+    private func shouldFadeBeforeDeadline(remaining: TimeInterval) -> Bool {
+        fadeOut && !finishCurrentSong && !isFading && remaining <= fadeWindow
+    }
+
+    private func handleDurationElapsed() {
+        guard case .duration = mode else { return }
         fireTask?.cancel()
         fireTask = nil
-        firesAt = nil
         remainingSeconds = 0
+
+        // Keep playing until the current song finishes, then stop there.
+        if finishCurrentSong {
+            Log.player.info("Sleep timer reached — waiting for end of track")
+            mode = .endOfTrack
+            if fadeOut {
+                startTrackFade()
+            }
+            return
+        }
+
         // Already paused: just clear the timer without a fade.
         if PlayerController.shared.playState.value != .playing {
             Log.player.info("Sleep timer fired while paused — clearing")
-            clear()
+            reset()
             return
         }
-        Log.player.info("Sleep timer fired — fading out")
-        startFadeThenPause()
+
+        Log.player.info("Sleep timer fired — stopping")
+        stopPlayback(restoreVolume: true)
     }
 
-    private func startFadeThenPause() {
+    // MARK: - Fading
+
+    /// Fades the current track over its final minute after a timed sleep timer
+    /// has elapsed and "stop at end of current song" is enabled.
+    private func startTrackFade() {
         fadeTask?.cancel()
-        isFading = true
-        let startVolume = SettingsStore.shared.playerVolume
-        let duration = Self.fadeDuration
+
+        let trackRemaining = max(0, NowPlaying.shared.duration - NowPlaying.shared.currentTime)
+        let window = trackRemaining > 0
+            ? min(Self.fadeDuration, trackRemaining)
+            : Self.fadeDuration
 
         fadeTask = Task { @MainActor [weak self] in
-            let steps = 30
-            let stepDuration = duration / Double(steps)
-            for step in 1...steps {
-                guard let self, !Task.isCancelled, self.isFading else { return }
-                let progress = Double(step) / Double(steps)
-                let volume = startVolume * (1 - progress)
-                PlayerController.shared.setOutputVolume(volume)
-                try? await Task.sleep(nanoseconds: UInt64(stepDuration * 1_000_000_000))
+            while !Task.isCancelled {
+                guard let self, self.isActive else { return }
+
+                let duration = NowPlaying.shared.duration
+                guard duration > 0 else {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    continue
+                }
+
+                let remaining = max(0, duration - NowPlaying.shared.currentTime)
+                if remaining <= window {
+                    if !self.isFading {
+                        self.isFading = true
+                        self.fadeStartVolume = SettingsStore.shared.playerVolume
+                    }
+                    self.applyFade(remaining: remaining, window: window)
+                } else if self.isFading {
+                    self.isFading = false
+                    PlayerController.shared.applyPlayerVolume()
+                }
+
+                try? await Task.sleep(nanoseconds: 500_000_000)
             }
-            guard let self, !Task.isCancelled, self.isFading else { return }
-            self.finishStop(restoreVolume: true)
         }
     }
 
-    private func finishStop(restoreVolume: Bool) {
+    private func applyFade(remaining: TimeInterval, window: TimeInterval) {
+        let progress = window > 0 ? min(1, max(0, remaining / window)) : 0
+        PlayerController.shared.setOutputVolume(fadeStartVolume * progress)
+    }
+
+    // MARK: - Teardown
+
+    private func stopPlayback(restoreVolume: Bool) {
         isPerformingSleepStop = true
         defer { isPerformingSleepStop = false }
 
@@ -177,7 +237,7 @@ final class SleepTimerController {
         if restoreVolume {
             PlayerController.shared.applyPlayerVolume()
         }
-        clear()
+        reset()
     }
 
     private func cancelFade(restoreVolume: Bool) {
@@ -190,22 +250,25 @@ final class SleepTimerController {
         }
     }
 
-    private func clearTasks() {
+    private func cancelTasks() {
         fireTask?.cancel()
         fireTask = nil
         fadeTask?.cancel()
         fadeTask = nil
     }
 
-    private func clear() {
-        clearTasks()
+    private func reset() {
+        cancelTasks()
         mode = .off
-        firesAt = nil
         remainingSeconds = 0
         isFading = false
+        finishCurrentSong = false
+        fadeOut = false
+        fadeWindow = Self.fadeDuration
+        fadeStartVolume = 1
     }
 
-    static func formatRemaining(_ seconds: TimeInterval) -> String {
+    private static func formatRemaining(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded()))
         let hours = total / 3600
         let minutes = (total % 3600) / 60
@@ -214,9 +277,5 @@ final class SleepTimerController {
             return String(format: "%d:%02d:%02d", hours, minutes, secs)
         }
         return String(format: "%d:%02d", minutes, secs)
-    }
-
-    static func minutesLabel(_ minutes: Int) -> String {
-        String(format: NSLocalizedString("%d minutes", comment: "Sleep timer duration preset"), minutes)
     }
 }

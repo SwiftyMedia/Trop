@@ -236,6 +236,20 @@ final class SettingsStore {
         didSet { Self.defaults.set(playerVolume, forKey: Keys.playerVolume) }
     }
 
+    // MARK: - Sleep timer
+
+    var sleepTimerDefaultMinutes: Int {
+        didSet { Self.defaults.set(sleepTimerDefaultMinutes, forKey: Keys.sleepTimerDefaultMinutes) }
+    }
+
+    var sleepTimerFinishCurrentSong: Bool {
+        didSet { Self.defaults.set(sleepTimerFinishCurrentSong, forKey: Keys.sleepTimerFinishCurrentSong) }
+    }
+
+    var sleepTimerFadeOut: Bool {
+        didSet { Self.defaults.set(sleepTimerFadeOut, forKey: Keys.sleepTimerFadeOut) }
+    }
+
     var artworkSwipeNavigation: Bool {
         didSet { Self.defaults.set(artworkSwipeNavigation, forKey: Keys.artworkSwipeNavigation) }
     }
@@ -351,6 +365,9 @@ final class SettingsStore {
         static let lastRadioLimit = "settings.lastRadioLimit"
         static let lastRadioAllowExplicit = "settings.lastRadioAllowExplicit"
         static let playerVolume = "settings.playerVolume"
+        static let sleepTimerDefaultMinutes = "settings.sleepTimerDefaultMinutes"
+        static let sleepTimerFinishCurrentSong = "settings.sleepTimerFinishCurrentSong"
+        static let sleepTimerFadeOut = "settings.sleepTimerFadeOut"
         static let artworkSwipeNavigation = "settings.artworkSwipeNavigation"
         static let hideExplicit = "settings.hideExplicit"
         static let showQuickPicks = "settings.showQuickPicks"
@@ -418,6 +435,9 @@ final class SettingsStore {
         lastRadioLimit = Self.load(Keys.lastRadioLimit, default: 25)
         lastRadioAllowExplicit = Self.load(Keys.lastRadioAllowExplicit, default: true)
         playerVolume = Self.load(Keys.playerVolume, default: 1)
+        sleepTimerDefaultMinutes = Self.load(Keys.sleepTimerDefaultMinutes, default: 15)
+        sleepTimerFinishCurrentSong = Self.load(Keys.sleepTimerFinishCurrentSong, default: false)
+        sleepTimerFadeOut = Self.load(Keys.sleepTimerFadeOut, default: true)
         artworkSwipeNavigation = Self.load(Keys.artworkSwipeNavigation, default: true)
         hideExplicit = Self.load(Keys.hideExplicit, default: false)
         showQuickPicks = Self.load(Keys.showQuickPicks, default: true)

@@ -77,6 +77,11 @@ extension ArtistDetailViewModel {
             }
         }
 
+        // Artist bios live in the browse response's description shelf rather
+        // than in the immersive header. Keep microformat as a compatibility
+        // fallback for older/alternate responses.
+        descriptionText = YouTubeMusicArtistParser.biography(in: json)
+
         if name == "Unknown Artist" || thumbnailUrl == nil,
            let microformat = json["microformat"] as? [String: Any],
            let mfRenderer = microformat["microformatDataRenderer"] as? [String: Any] {
@@ -95,20 +100,17 @@ extension ArtistDetailViewModel {
         }
 
         // --- Sections ---
+        // Song rows: shared shelf parser handles both the flat `contents`
+        // and nested `content.musicShelfContentsRenderer` shapes.
+        for itemDict in YouTubeMusicShelfParser.songItems(in: json) {
+            if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
+               let song = SongItem.from(renderer) {
+                songs.append(song)
+            }
+        }
+
         if let sections = BrowseLens.browseSections(json) {
-
             for sectionDict in sections {
-                // musicShelfRenderer typically contains a list of songs
-                if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any],
-                   let items = shelf["contents"] as? [[String: Any]] {
-                    for itemDict in items {
-                        if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-                           let song = SongItem.from(renderer) {
-                            songs.append(song)
-                        }
-                    }
-                }
-
                 // musicCarouselShelfRenderer holds albums, singles, videos,
                 // playlists and related artists — classified per shelf below.
                 if let carousel = sectionDict["musicCarouselShelfRenderer"] as? [String: Any],
@@ -413,6 +415,10 @@ struct ArtistDetailView: View {
         LazyVStack(spacing: 0) {
             header(for: artist)
 
+            if let description = artist.descriptionText, !description.isEmpty {
+                aboutSection(description: description)
+            }
+
             if !artist.songs.isEmpty {
                 songsSection(songs: artist.songs)
             }
@@ -435,10 +441,6 @@ struct ArtistDetailView: View {
 
             if !artist.relatedArtists.isEmpty {
                 relatedArtistsSection(artists: artist.relatedArtists)
-            }
-
-            if let description = artist.descriptionText, !description.isEmpty {
-                aboutSection(description: description)
             }
 
             if artist.songs.isEmpty && artist.albums.isEmpty && artist.singles.isEmpty
@@ -558,10 +560,7 @@ struct ArtistDetailView: View {
                 .fontWeight(.bold)
                 .padding(.horizontal, 16)
 
-            Text(description)
-                .font(.body)
-                .foregroundColor(.primary)
-                .lineLimit(5)
+            ExpandableDescriptionText(text: description)
                 .padding(.horizontal, 16)
         }
         .padding(.vertical, 16)

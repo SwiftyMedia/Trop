@@ -59,6 +59,9 @@ final class SearchViewModel {
         }
     }
 
+    /// Live autocomplete rows for the current field text (idle phase only).
+    private(set) var suggestions: [YouTubeMusicSearchSuggestion] = []
+
     /// Query whose results are currently held (if any).
     private(set) var submittedQuery = ""
 
@@ -110,6 +113,8 @@ final class SearchViewModel {
     var searchHistory: [SearchHistoryEntity] = []
 
     private var fetchTask: Task<Void, Never>?
+    private var suggestionsTask: Task<Void, Never>?
+    private var suggestionsGeneration = 0
 
     private static let historyKey = "Search.history"
     private static let historyNewestFirstKey = "Search.historyNewestFirst"
@@ -278,6 +283,9 @@ final class SearchViewModel {
         isShowingLibrary = false
         heroArtist = nil
         heroSongs = []
+        suggestionsTask?.cancel()
+        suggestionsGeneration += 1
+        suggestions = []
 
         updateHistory(query: query)
         cancelTasks()
@@ -355,11 +363,37 @@ final class SearchViewModel {
             return
         }
         resetToIdle()
+        scheduleSuggestions()
+    }
+
+    /// Debounced autocomplete fetch — fires ~350ms after the last keystroke
+    /// while the field is being composed (idle phase).
+    private func scheduleSuggestions() {
+        suggestionsTask?.cancel()
+        suggestionsGeneration += 1
+        let generation = suggestionsGeneration
+        let query = fieldText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else {
+            suggestions = []
+            return
+        }
+        suggestionsTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, let self else { return }
+            let rows = await SearchService.shared.suggestions(query: query)
+            guard generation == self.suggestionsGeneration,
+                  self.phase == .idle,
+                  self.fieldText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
+            self.suggestions = rows
+        }
     }
 
     /// Clears any shown results and returns to the recent-searches state.
     private func resetToIdle() {
         cancelTasks()
+        suggestionsTask?.cancel()
+        suggestionsGeneration += 1
+        suggestions = []
         submittedQuery = ""
         results = []
         localSongs = []

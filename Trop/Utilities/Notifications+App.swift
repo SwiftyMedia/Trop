@@ -11,5 +11,4 @@ extension Notification.Name {
     // durationDidUpdate comes from SwiftyTube's DurationCache.
     static let personalizationDataUpdated = Notification.Name("personalizationDataUpdated")
     static let nowPlayingDidChange = Notification.Name("nowPlayingDidChange")
-    static let lastFMLikeChanged = Notification.Name("lastFMLikeChanged")
 }

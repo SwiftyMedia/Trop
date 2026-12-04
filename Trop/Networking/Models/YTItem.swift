@@ -280,6 +280,9 @@ struct SongItem: Codable, Hashable {
     /// art-tracks), when the row carried one. Nil for stored rows parsed
     /// before this existed — previously persisted queues keep decoding.
     var musicVideoType: String?
+    /// Playlist-entry id (`watchEndpoint.playlistSetVideoId`) — required by
+    /// `playlist/edit` remove/move actions. Only present on playlist rows.
+    var setVideoId: String?
 
     /// True for music-video results (subtitle starts with "Video").
     var isMusicVideo: Bool { isVideo == true }
@@ -291,10 +294,14 @@ struct SongItem: Codable, Hashable {
         let duration = DurationFormat.parseRendererDuration(renderer)
         let playlistId = extractPlaylistId(renderer)
 
+        var song: SongItem?
         if let flexColumns = renderer["flexColumns"] as? [[String: Any]] {
-            return fromResponsiveListItem(renderer: renderer, flexColumns: flexColumns, videoId: videoId, duration: duration, playlistId: playlistId)
+            song = fromResponsiveListItem(renderer: renderer, flexColumns: flexColumns, videoId: videoId, duration: duration, playlistId: playlistId)
+        } else {
+            song = fromTwoRowItem(renderer: renderer, videoId: videoId, duration: duration, playlistId: playlistId)
         }
-        return fromTwoRowItem(renderer: renderer, videoId: videoId, duration: duration, playlistId: playlistId)
+        song?.setVideoId = extractSetVideoId(renderer)
+        return song
     }
 
     private static func fromResponsiveListItem(
@@ -736,6 +743,24 @@ private func extractPlaylistId(_ renderer: [String: Any]) -> String? {
           let watch = nav["watchEndpoint"] as? [String: Any],
           let pid = watch["playlistId"] as? String else { return nil }
     return pid
+}
+
+/// `playlistSetVideoId` — the per-entry id `playlist/edit` actions address.
+/// Its exact location varies by row shape (top-level watch endpoint, flex
+/// column title runs, overlay play endpoint), so search the renderer.
+private func extractSetVideoId(_ renderer: [String: Any]) -> String? {
+    var stack: [Any] = [renderer]
+    while let node = stack.popLast() {
+        if let dict = node as? [String: Any] {
+            if let setVideoId = dict["playlistSetVideoId"] as? String, !setVideoId.isEmpty {
+                return setVideoId
+            }
+            stack.append(contentsOf: dict.values)
+        } else if let array = node as? [Any] {
+            stack.append(contentsOf: array)
+        }
+    }
+    return nil
 }
 
 private func extractTwoRowThumbnail(_ renderer: [String: Any]) -> String? {

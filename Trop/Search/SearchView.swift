@@ -8,12 +8,17 @@
 import SwiftUI
 
 struct SearchView: View {
+    let onExitSearch: () -> Void
     @Environment(SettingsStore.self) private var settings
     @State private var viewModel = SearchViewModel()
     @ObservedObject private var router = AppRouter.shared
     @FocusState private var fieldFocused: Bool
 
     @State private var pendingRoute: DetailRoute?
+
+    init(onExitSearch: @escaping () -> Void = {}) {
+        self.onExitSearch = onExitSearch
+    }
 
     var body: some View {
         NavigationStack(path: $router.searchPath) {
@@ -24,6 +29,7 @@ struct SearchView: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
             .toolbar(.hidden, for: .navigationBar)
+            .simultaneousGesture(searchBackSwipeGesture)
             .detailRouteDestinations()
             .onChange(of: pendingRoute) { _, route in
                 if let route {
@@ -55,7 +61,7 @@ struct SearchView: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(settings.accentColor)
                 TextField("Search", text: $viewModel.fieldText)
                     .focused($fieldFocused)
                     .submitLabel(.search)
@@ -111,9 +117,30 @@ struct SearchView: View {
     /// Focuses the field (raising the keyboard) whenever the Search tab
     /// becomes active.
     private func focusIfSearchTab() {
-        if AppRouter.shared.selectedTabIndex == 3 {
+        if AppRouter.shared.selectedTabIndex == 3,
+           viewModel.phase == .idle,
+           viewModel.submittedQuery.isEmpty {
             fieldFocused = true
         }
+    }
+
+    /// Keeps the tab-level back gesture available while the search field has
+    /// focus. The keyboard otherwise consumes the edge drag before the
+    /// NavigationStack can pop its current result route.
+    private var searchBackSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onEnded { value in
+                let isHorizontal = abs(value.translation.width) > abs(value.translation.height)
+                guard value.startLocation.x <= 28,
+                      isHorizontal,
+                      value.translation.width > 80 else { return }
+                fieldFocused = false
+                if !router.searchPath.isEmpty {
+                    router.searchPath.removeLast()
+                } else {
+                    onExitSearch()
+                }
+            }
     }
 
     // MARK: - Content
@@ -122,7 +149,9 @@ struct SearchView: View {
     private var content: some View {
         switch viewModel.phase {
         case .idle:
-            if viewModel.searchHistory.isEmpty {
+            if !viewModel.suggestions.isEmpty {
+                suggestionsView
+            } else if viewModel.searchHistory.isEmpty {
                 noRecentSearchesView
             } else {
                 searchHistoryView
@@ -154,6 +183,37 @@ struct SearchView: View {
         }
         fieldFocused = false
         viewModel.submit()
+    }
+
+    /// Live autocomplete rows — tapping one submits that query.
+    private var suggestionsView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(viewModel.suggestions.enumerated()), id: \.offset) { _, suggestion in
+                    Button {
+                        submit(suggestion.query)
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(settings.accentColor)
+                            Text(suggestion.text)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider()
+                        .padding(.leading, 44)
+                }
+            }
+        }
+        .scrollIndicators(.automatic)
+        .miniPlayerTracksScroll()
     }
 
     private var searchHistoryView: some View {
@@ -287,8 +347,8 @@ struct SearchView: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     Spacer()
-                    Text("•••")
-                        .font(.body.weight(.black))
+                    Image(systemName: "chevron.right")
+                        .font(.body.weight(.semibold))
                         .foregroundStyle(settings.accentColor)
                 }
                 .contentShape(Rectangle())

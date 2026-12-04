@@ -143,10 +143,8 @@ private struct CanvasLooperView: UIViewRepresentable {
 
 private final class CanvasPlayerUIView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
-    var playerLayer: AVPlayerLayer {
-        // layerClass above guarantees the backing layer type.
-        // swiftlint:disable:next force_cast
-        layer as! AVPlayerLayer
+    var playerLayer: AVPlayerLayer? {
+        layer as? AVPlayerLayer
     }
 }
 
@@ -204,7 +202,7 @@ private final class Coordinator {
         readyObservation?.invalidate()
         readyObservation = nil
         player?.pause()
-        view?.playerLayer.player = nil
+        view?.playerLayer?.player = nil
         player = nil
         currentURL = nil
     }
@@ -215,9 +213,9 @@ private final class Coordinator {
         let player = CanvasPlayerPreloader.shared.player(for: url)
         self.player = player
         self.currentURL = url
-        view?.playerLayer.player = player
-        view?.playerLayer.videoGravity = .resizeAspectFill
-        readyObservation = view?.playerLayer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+        view?.playerLayer?.player = player
+        view?.playerLayer?.videoGravity = .resizeAspectFill
+        readyObservation = view?.playerLayer?.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
             guard layer.isReadyForDisplay else { return }
             Task { @MainActor [weak self] in
                 guard let self, !didReportFirstFrame else { return }

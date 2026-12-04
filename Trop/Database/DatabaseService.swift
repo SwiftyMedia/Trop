@@ -12,7 +12,7 @@ import GRDB
 actor DatabaseService {
     nonisolated static let shared = DatabaseService()
 
-    let dbPool: DatabasePool
+    private let dbPool: DatabasePool?
 
     init() {
         var pool: DatabasePool?
@@ -29,16 +29,19 @@ actor DatabaseService {
             Log.db.error("Database setup failed: \(error). Falling back to a temporary database.")
         }
 
-        if let pool {
-            dbPool = pool
-        } else {
-            dbPool = Self.makeFallbackPool()
-        }
+        dbPool = pool ?? Self.makeFallbackPool()
+    }
+
+    /// The active pool, or a recoverable error when every fallback failed so
+    /// the app can keep running and surface the failure instead of crashing.
+    private func pool() throws -> DatabasePool {
+        guard let dbPool else { throw DatabaseError.unavailable }
+        return dbPool
     }
 
     /// Creates a temporary database so the app keeps running when the on-disk
     /// database is corrupt or unavailable. Data will not persist across launches.
-    private static func makeFallbackPool() -> DatabasePool {
+    private static func makeFallbackPool() -> DatabasePool? {
         let fallbackURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("trop-fallback.sqlite")
         try? FileManager.default.removeItem(at: fallbackURL)
@@ -58,8 +61,8 @@ actor DatabaseService {
                 try? migrator.migrate(fallback)
                 return fallback
             }
-            Log.db.error("All in-memory fallbacks failed")
-            fatalError("Unable to create any database pool")
+            Log.db.error("All in-memory fallbacks failed; the local library is unavailable.")
+            return nil
         }
         try? migrator.migrate(memoryPool)
         return memoryPool
@@ -82,7 +85,7 @@ actor DatabaseService {
 extension DatabaseService {
     @discardableResult
     func insert<T: MutablePersistableRecord & Sendable>(_ record: T) async throws -> T {
-        try await dbPool.write { db -> T in
+        try await pool().write { db -> T in
             var mutable = record
             try mutable.insert(db)
             return mutable
@@ -91,7 +94,7 @@ extension DatabaseService {
 
     @discardableResult
     func insert<T: MutablePersistableRecord & Sendable>(_ record: T, onConflict: Database.ConflictResolution) async throws -> T {
-        try await dbPool.write { db -> T in
+        try await pool().write { db -> T in
             var mutable = record
             try mutable.insert(db, onConflict: onConflict)
             return mutable
@@ -99,14 +102,14 @@ extension DatabaseService {
     }
 
     func update<T: MutablePersistableRecord & Sendable>(_ record: T) async throws {
-        try await dbPool.write { db in
+        try await pool().write { db in
             let mutable = record
             _ = try mutable.update(db)
         }
     }
 
     func save<T: MutablePersistableRecord & Sendable>(_ record: T) async throws {
-        try await dbPool.write { db in
+        try await pool().write { db in
             var mutable = record
             _ = try mutable.save(db)
         }
@@ -114,7 +117,7 @@ extension DatabaseService {
 
     @discardableResult
     func insertOrReplace<T: MutablePersistableRecord & Sendable>(_ record: T) async throws -> T {
-        try await dbPool.write { db -> T in
+        try await pool().write { db -> T in
             var mutable = record
             try mutable.insert(db, onConflict: .replace)
             return mutable
@@ -123,38 +126,38 @@ extension DatabaseService {
 
     @discardableResult
     func delete<T: MutablePersistableRecord & Sendable>(_ record: T) async throws -> Bool {
-        try await dbPool.write { db -> Bool in
+        try await pool().write { db -> Bool in
             let mutable = record
             return try mutable.delete(db)
         }
     }
 
     func fetchOne<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type, key: some DatabaseValueConvertible & Sendable) async throws -> T? {
-        try await dbPool.read { db -> T? in
+        try await pool().read { db -> T? in
             try type.fetchOne(db, key: key)
         }
     }
 
     func fetchAll<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type) async throws -> [T] {
-        try await dbPool.read { db -> [T] in
+        try await pool().read { db -> [T] in
             try type.fetchAll(db)
         }
     }
 
     func fetchAll<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type, sql: String, arguments: StatementArguments = []) async throws -> [T] {
-        try await dbPool.read { db -> [T] in
+        try await pool().read { db -> [T] in
             try type.fetchAll(db, sql: sql, arguments: arguments)
         }
     }
 
     func write(_ block: @escaping @Sendable (Database) throws -> Void) async throws {
-        try await dbPool.write { db in
+        try await pool().write { db in
             try block(db)
         }
     }
 
     func read<T: Sendable>(_ block: @escaping @Sendable (Database) throws -> T) async throws -> T {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try block(db)
         }
     }
@@ -188,7 +191,7 @@ extension DatabaseService {
 
 extension DatabaseService {
     func incrementTotalPlayTime(songId: String, playTimeMs: Int64) async throws {
-        try await dbPool.write { db in
+        try await pool().write { db in
             try db.execute(
                 sql: "UPDATE song SET total_play_time = total_play_time + ? WHERE id = ?",
                 arguments: [playTimeMs, songId])
@@ -196,7 +199,7 @@ extension DatabaseService {
     }
 
     func incrementPlayCount(songId: String, year: Int, month: Int) async throws {
-        try await dbPool.write { db in
+        try await pool().write { db in
             try db.execute(
                 sql: """
                     INSERT INTO play_count (song_id, year, month, count)
@@ -225,7 +228,7 @@ extension DatabaseService {
 
     /// Liked songs ordered by play count (for QuickPicks)
     func fetchLikedSongs() async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try SongEntity
                 .filter(Column("liked") == true)
                 .order(Column("total_play_time").desc)
@@ -236,7 +239,7 @@ extension DatabaseService {
 
     /// Recently played songs (for KeepListening)
     func fetchRecentSongs(days: Int = 30, limit: Int = 20) async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
             let recentIds = try Event
                 .filter(Column("timestamp") > cutoff)
@@ -255,7 +258,7 @@ extension DatabaseService {
 
     /// Forgotten favorites: liked songs not played in N days
     func fetchForgottenFavorites(days: Int = 60, limit: Int = 15) async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
             let df = ISO8601DateFormatter()
             let cutoffStr = df.string(from: cutoff)
@@ -271,7 +274,7 @@ extension DatabaseService {
 
     /// Most played albums (from liked/bookmarked albums)
     func fetchAlbums(limit: Int = 10) async throws -> [AlbumEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try AlbumEntity
                 .filter(Column("bookmarked_at") != nil)
                 .order(Column("bookmarked_at").desc)
@@ -282,7 +285,7 @@ extension DatabaseService {
 
     /// Most played artists (from subscribed artists)
     func fetchArtists(limit: Int = 10) async throws -> [ArtistEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try ArtistEntity
                 .filter(Column("bookmarked_at") != nil)
                 .order(Column("name").asc)
@@ -293,7 +296,7 @@ extension DatabaseService {
 
     /// User's playlists
     func fetchPlaylists(limit: Int = 10) async throws -> [PlaylistEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try PlaylistEntity
                 .filter(Column("bookmarked_at") != nil)
                 .order(Column("bookmarked_at").desc)
@@ -303,7 +306,7 @@ extension DatabaseService {
     }
 
     func fetchAllLikedSongs(sort: LibrarySongSort = .recentlyAdded) async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             var request = SongEntity.filter(Column("liked") == true)
             switch sort {
             case .title:
@@ -320,7 +323,7 @@ extension DatabaseService {
     }
 
     func fetchAllAlbums() async throws -> [AlbumEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try AlbumEntity
                 .filter(Column("bookmarked_at") != nil)
                 .order(Column("title").asc)
@@ -329,7 +332,7 @@ extension DatabaseService {
     }
 
     func fetchAllPodcasts() async throws -> [PodcastEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try PodcastEntity
                 .filter(Column("subscribed_at") != nil)
                 .order(Column("name").asc)
@@ -338,13 +341,13 @@ extension DatabaseService {
     }
 
     func fetchAllLikedSongCount() async throws -> Int {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try SongEntity.filter(Column("liked") == true).fetchCount(db)
         }
     }
 
     func fetchTopSongs(limit: Int) async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try SongEntity.fetchAll(db, sql: """
                 SELECT * FROM song
                 WHERE total_play_time > 0
@@ -355,7 +358,7 @@ extension DatabaseService {
     }
 
     func fetchTopSongs(limit: Int, from: Date, to: Date) async throws -> [SongEntity] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try SongEntity.fetchAll(db, sql: """
                 SELECT song.* FROM song
                 JOIN (
@@ -370,7 +373,7 @@ extension DatabaseService {
     }
 
     func orphanSongIds() async throws -> [String] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try String.fetchAll(db, sql: "SELECT DISTINCT song_id FROM event WHERE song_id NOT IN (SELECT id FROM song)")
         }
     }
@@ -385,7 +388,7 @@ extension DatabaseService {
     }
 
     func fetchHistory(limit: Int = 50) async throws -> [HistoryEntry] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             let events = try Event
                 .order(Column("timestamp").desc)
                 .limit(limit)
@@ -405,7 +408,10 @@ extension DatabaseService {
 
 extension DatabaseService {
     func observeAll<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type) -> AnyPublisher<[T], Error> {
-        ValueObservation
+        guard let dbPool else {
+            return Fail(error: DatabaseError.unavailable).eraseToAnyPublisher()
+        }
+        return ValueObservation
             .tracking { db in try type.fetchAll(db) }
             .publisher(in: dbPool, scheduling: .async(onQueue: .main))
             .eraseToAnyPublisher()
@@ -417,7 +423,10 @@ extension DatabaseService {
         arguments: StatementArguments = [])
         -> AnyPublisher<[T], Error>
     {
-        ValueObservation
+        guard let dbPool else {
+            return Fail(error: DatabaseError.unavailable).eraseToAnyPublisher()
+        }
+        return ValueObservation
             .tracking { db in try type.fetchAll(db, sql: sql, arguments: arguments) }
             .publisher(in: dbPool, scheduling: .async(onQueue: .main))
             .eraseToAnyPublisher()
@@ -428,7 +437,7 @@ extension DatabaseService {
 
 extension DatabaseService {
     func fetchSpeedDial(limit: Int = 20) async throws -> [SpeedDialEntry] {
-        try await dbPool.read { db in
+        try await pool().read { db in
             try SpeedDialEntry
                 .order(Column("pinned_at").desc)
                 .limit(limit)
@@ -448,5 +457,13 @@ extension DatabaseService {
         try await write { db in
             _ = try SpeedDialEntry.deleteOne(db, key: videoId)
         }
+    }
+}
+
+enum DatabaseError: LocalizedError {
+    case unavailable
+
+    var errorDescription: String? {
+        "The local library database is unavailable."
     }
 }

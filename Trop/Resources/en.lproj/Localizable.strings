@@ -41,6 +41,8 @@
 "August" = "August";
 "Authorizing…" = "Authorizing…";
 "Auto" = "Auto";
+"Auto Crossfade" = "Auto Crossfade";
+"Auto Crossfade fades out the current track and fades in the next near the end. When enabled it drives track transitions; Gapless still applies when crossfade is off." = "Auto Crossfade fades out the current track and fades in the next near the end. When enabled it drives track transitions; Gapless still applies when crossfade is off.";
 "Auto-Download New Episodes" = "Auto-Download New Episodes";
 "Auto-Download on Like" = "Auto-Download on Like";
 "Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data." = "Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data.";
@@ -97,6 +99,7 @@
 "Create" = "Create";
 "Create one below to start collecting songs." = "Create one below to start collecting songs.";
 "Create playlist" = "Create playlist";
+"Crossfade Duration" = "Crossfade Duration";
 "Customize Radio" = "Customize Radio";
 "Custom…" = "Custom…";
 "DND" = "DND";
@@ -122,6 +125,7 @@
 "Discover a bug? Let us know" = "Discover a bug? Let us know";
 "Dislike" = "Dislike";
 "Dismiss" = "Dismiss";
+"Display" = "Display";
 "Done" = "Done";
 "Download" = "Download";
 "Download Quality" = "Download Quality";
@@ -178,6 +182,8 @@
 "Hide Explicit Content" = "Hide Explicit Content";
 "High" = "High";
 "High (128–192 kbps)" = "High (128–192 kbps)";
+"Highlights each word when timings are available" = "Highlights each word when timings are available";
+"Highlights the current word during playback when timings are available. Falls back to line highlighting otherwise." = "Highlights the current word during playback when timings are available. Falls back to line highlighting otherwise.";
 "Hip-Hop" = "Hip-Hop";
 "History" = "History";
 "Home" = "Home";
@@ -474,6 +480,8 @@
 "When off, searches and playback are not recorded locally." = "When off, searches and playback are not recorded locally.";
 "Wi-Fi Only" = "Wi-Fi Only";
 "Wider mix around this song" = "Wider mix around this song";
+"Word-by-Word Lyrics" = "Word-by-Word Lyrics";
+"Word-by-Word Lyrics highlights the current word during playback when the provider supplies timings." = "Word-by-Word Lyrics highlights the current word during playback when the provider supplies timings.";
 "Workout" = "Workout";
 "Yesterday" = "Yesterday";
 "Your Playlists" = "Your Playlists";

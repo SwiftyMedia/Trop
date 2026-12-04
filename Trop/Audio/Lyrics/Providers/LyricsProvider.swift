@@ -96,8 +96,12 @@ enum LyricsParsing {
     /// Parses an `[mm:ss.xx]` or `[mm:ss]` timestamp at the start of a line.
     /// Enhanced LRC also carries inline `<mm:ss.xx>` word tags; those are
     /// stripped from the text, and a line that only has word tags still gets
-    /// its start time from the first one.
-    static func parseLrcTimestamp(_ line: String) -> (time: TimeInterval, text: String)? {
+    /// its start time from the first one. Pass `keepWordTags: true` to preserve
+    /// the tags for the karaoke parser.
+    static func parseLrcTimestamp(
+        _ line: String,
+        keepWordTags: Bool = false
+    ) -> (time: TimeInterval, text: String)? {
         // Match one or more leading [..] tags
         let pattern = #"^(?:\[(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?\])+"#
         let fullRange = NSRange(line.startIndex..., in: line)
@@ -114,14 +118,16 @@ enum LyricsParsing {
             textStart = line.index(line.startIndex, offsetBy: match.range.location + match.range.length)
         } else if let wordTag = firstWordTag(in: line) {
             // Word-synced line without a line-level tag (e.g. some SimpMusic
-            // rich-sync payloads).
+            // rich-sync payloads). Keep the first tag when collecting word
+            // timings so the first word is not lost.
             time = wordTag.time
-            textStart = wordTag.end
+            textStart = keepWordTags ? line.startIndex : wordTag.end
         } else {
             return nil
         }
 
-        return (time, cleanLrcText(String(line[textStart...])))
+        let rawText = String(line[textStart...])
+        return (time, keepWordTags ? rawText : cleanLrcText(rawText))
     }
 
     /// Time for a `[mm:ss.xx]`-style tag match (groups: minutes, seconds, fraction).
@@ -158,7 +164,7 @@ enum LyricsParsing {
     /// Enhanced LRC word tags (`<mm:ss.xx>`) are parsed into `LyricWord`s when present.
     static func parseLrc(_ raw: String) -> [LyricLine] {
         raw.split(whereSeparator: \.isNewline).map(String.init).compactMap { line in
-            guard let (time, text) = parseLrcTimestamp(line) else { return nil }
+            guard let (time, text) = parseLrcTimestamp(line, keepWordTags: true) else { return nil }
             let (plain, words) = parseEnhancedWordTags(in: text)
             return LyricLine(text: plain, startTime: time, words: words)
         }
@@ -223,13 +229,13 @@ enum LyricsParsing {
     /// Extracts `<mm:ss.xx>word` segments. Returns the concatenated plain text and
     /// word timings when at least two timed words are present.
     static func parseEnhancedWordTags(in text: String) -> (text: String, words: [LyricWord]?) {
-        let pattern = #"<(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?>"#
+        let pattern = #"<(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?>"#
         guard let regex = try? NSRegularExpression(pattern: pattern) else {
-            return (text, nil)
+            return (cleanLrcText(text), nil)
         }
         let ns = text as NSString
         let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        guard matches.count >= 2 else { return (text, nil) }
+        guard matches.count >= 2 else { return (cleanLrcText(text), nil) }
 
         var words: [LyricWord] = []
         var plain = ""
@@ -260,7 +266,7 @@ enum LyricsParsing {
             plain += wordText
         }
         let trimmed = plain.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (trimmed.isEmpty ? text : plain, words)
+        return (trimmed.isEmpty ? cleanLrcText(text) : plain, words)
     }
 
     // MARK: - YRC

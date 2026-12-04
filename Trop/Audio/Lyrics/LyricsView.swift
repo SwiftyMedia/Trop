@@ -560,7 +560,7 @@ private struct LyricsLineView: View {
     /// Romanized variant rendered under the main line, Metrolist-style.
     var romanizedText: String?
     /// When set with playbackTime, renders karaoke-style word highlighting.
-    var words: [LyricWord]? = nil
+    var words: [LyricWord]?
     var playbackTime: TimeInterval = 0
     let onTap: () -> Void
 

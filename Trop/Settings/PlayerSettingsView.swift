@@ -42,7 +42,10 @@ struct PlayerSettingsView: View {
             } header: {
                 Text("Audio")
             } footer: {
-                Text("Auto Crossfade fades out the current track and fades in the next near the end. When enabled it drives track transitions; Gapless still applies when crossfade is off.")
+                Text(
+                    "Auto Crossfade fades out the current track and fades in the next near the end. "
+                        + "When enabled it drives track transitions; Gapless still applies when crossfade is off."
+                )
             }
 
             Section {

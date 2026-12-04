@@ -202,8 +202,8 @@ final class NowPlaying {
         guard !isResolvingNext else { return }
         if !automatic {
             lastManualSkipTime = Date()
-            SleepTimerController.shared.noteUserInteraction()
             PlayerController.shared.cancelCrossfade()
+            SleepTimerController.shared.noteUserInteraction()
         }
         queueIndex += 1
         playCurrentSong(logContext: "playNext")
@@ -213,8 +213,8 @@ final class NowPlaying {
         guard hasPrevious else { return }
         guard !isResolvingNext else { return }
         lastManualSkipTime = Date()
-        SleepTimerController.shared.noteUserInteraction()
         PlayerController.shared.cancelCrossfade()
+        SleepTimerController.shared.noteUserInteraction()
         queueIndex -= 1
         playCurrentSong(logContext: "playPrevious")
     }
@@ -477,6 +477,7 @@ final class NowPlaying {
         currentTime = PlayerController.shared.currentTime
         duration = PlayerController.shared.duration
         PlayerController.shared.updateNowPlayingProgress()
+        PlayerController.shared.tickCrossfadeIfNeeded()
         SponsorBlockIntegration.shared.tick()
         if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             let vid = videoId

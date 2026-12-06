@@ -45,9 +45,20 @@ actor LyricsService {
     /// cancelled lookup can't remove the replacement started by `refresh`.
     private var inFlightToken: [String: UUID] = [:]
     private var cachedQueries: [String: QueryKey] = [:]
-    private var recentMisses: [String: (at: Date, query: QueryKey)] = [:]
+    private var recentMisses: [String: Miss] = [:]
     private var inFlightQueries: [String: QueryKey] = [:]
     private static let missTTL: TimeInterval = 5 * 60
+
+    private struct Miss {
+        let at: Date
+        let query: QueryKey
+        let providers: [String]
+
+        func matches(_ query: QueryKey, providers: [String]) -> Bool {
+            self.query == query && self.providers == providers
+                && Date().timeIntervalSince(at) < LyricsService.missTTL
+        }
+    }
 
     private struct QueryKey: Equatable, Sendable {
         let title: String
@@ -89,15 +100,20 @@ actor LyricsService {
         if let flight = inFlight[videoId] {
             return try await flight.value.lines
         }
-        if let miss = recentMisses[videoId], Date().timeIntervalSince(miss.at) < Self.missTTL {
-            await updateAvailability(videoId: videoId, available: false)
-            throw LyricsError.notFound
-        }
         guard let query = await resolveQuery(videoId: videoId) else {
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
         let queryKey = QueryKey(query)
+        let providers = await LyricsManager.shared.enabledProviderIDs()
+        if let miss = recentMisses[videoId], miss.matches(queryKey, providers: providers) {
+            await updateAvailability(videoId: videoId, available: false)
+            throw LyricsError.notFound
+        }
+        // Another caller may have started the lookup during the awaits above.
+        if let flight = inFlight[videoId] {
+            return try await flight.value.lines
+        }
         let flight = Task<FetchResult, Error> {
             let (lines, providerName) = try await LyricsManager.shared.fetchLyricsReturningProvider(query: query)
             return FetchResult(lines: lines, providerName: providerName)
@@ -123,7 +139,7 @@ actor LyricsService {
                     providerNames[videoId] = provider
                 }
             } else {
-                recentMisses[videoId] = (Date(), queryKey)
+                recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
             }
             await updateAvailability(videoId: videoId, available: !result.lines.isEmpty, providerName: result.providerName)
             // Lyrics may finish after LyricsView's initial task. Notify the
@@ -148,8 +164,10 @@ actor LyricsService {
                 inFlightQueries.removeValue(forKey: videoId)
             }
             if !(error is CancellationError) {
+                // Only a search every provider answered; `.unavailable`
+                // (offline, timeout) retries on the next lookup.
                 if case LyricsError.notFound = error {
-                    recentMisses[videoId] = (Date(), queryKey)
+                    recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
                 }
                 await updateAvailability(videoId: videoId, available: false)
             }
@@ -259,8 +277,8 @@ actor LyricsService {
             let key = QueryKey(query)
             if cache[videoId] != nil, cachedQueries[videoId] == key { return }
             if inFlight[videoId] != nil, inFlightQueries[videoId] == key { return }
-            if let miss = recentMisses[videoId], miss.query == key,
-               Date().timeIntervalSince(miss.at) < Self.missTTL { return }
+            let providers = await LyricsManager.shared.enabledProviderIDs()
+            if let miss = recentMisses[videoId], miss.matches(key, providers: providers) { return }
         }
         recentMisses.removeValue(forKey: videoId)
         inFlight[videoId]?.cancel()

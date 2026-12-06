@@ -2,6 +2,8 @@
 //  VideoWarmPolicy.swift
 //  Trop
 //
+// Created by 686udjie on 06/12/2026.
+//
 
 import Foundation
 import Network
@@ -14,6 +16,7 @@ final class VideoWarmPolicy: @unchecked Sendable {
 
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
+    private var hasPath = false
     private var isExpensive = false
     private var isConstrained = false
 
@@ -21,6 +24,7 @@ final class VideoWarmPolicy: @unchecked Sendable {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             self.lock.withLock {
+                self.hasPath = true
                 self.isExpensive = path.isExpensive
                 self.isConstrained = path.isConstrained
             }
@@ -30,6 +34,7 @@ final class VideoWarmPolicy: @unchecked Sendable {
 
     var allowsWarmUp: Bool {
         guard !ProcessInfo.processInfo.isLowPowerModeEnabled else { return false }
-        return lock.withLock { !isExpensive && !isConstrained }
+        // No verdict yet: it could be cellular, so wait for one.
+        return lock.withLock { hasPath && !isExpensive && !isConstrained }
     }
 }

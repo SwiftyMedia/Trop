@@ -116,13 +116,14 @@ actor LyricsManager {
         }
     }
 
-    func fetchLyricsReturningProvider(query: LyricsQuery) async throws -> ([LyricLine], providerName: String?) {
+    func enabledProviderIDs() async -> [String] {
         let order = await LyricsSettings.shared.providerOrder
         let disabled = SettingsStore.shared.disabledLyricsProviders
-        let candidates: [(index: Int, provider: LyricsProvider)] = order.enumerated().compactMap { index, id in
-            guard !disabled.contains(id), let provider = LyricsProviderRegistry.provider(for: id) else { return nil }
-            return (index, provider)
-        }
+        return order.filter { !disabled.contains($0) && LyricsProviderRegistry.provider(for: $0) != nil }
+    }
+
+    func fetchLyricsReturningProvider(query: LyricsQuery) async throws -> ([LyricLine], providerName: String?) {
+        let candidates = await enabledProviderIDs().compactMap { LyricsProviderRegistry.provider(for: $0) }
         guard !candidates.isEmpty else { throw LyricsError.notFound }
 
         // Metrolist uses the configured provider order as a real fallback
@@ -130,7 +131,8 @@ actor LyricsManager {
         // better provider because Trop selected only by array position after
         // all responses arrived.
         var unsyncedFallback: (lines: [LyricLine], providerName: String)?
-        for (_, provider) in candidates {
+        var providerUnreachable = false
+        for provider in candidates {
             do {
                 let lines = try await Self.withTimeout(seconds: 10) {
                     try await provider.fetch(query: query)
@@ -155,6 +157,7 @@ actor LyricsManager {
                 if !(error is CancellationError) {
                     logFetchFailure(provider: provider, query: query, received: error.localizedDescription)
                 }
+                if Self.isTransient(error) { providerUnreachable = true }
                 continue
             }
         }
@@ -162,7 +165,15 @@ actor LyricsManager {
         if let unsyncedFallback {
             return (unsyncedFallback.lines, unsyncedFallback.providerName)
         }
-        throw LyricsError.notFound
+        throw providerUnreachable ? LyricsError.unavailable : LyricsError.notFound
+    }
+
+    private static func isTransient(_ error: Error) -> Bool {
+        if error is URLError { return true }
+        switch error as? LyricsError {
+        case .unavailable, .requestFailed: return true
+        default: return false
+        }
     }
 
     private func logFetchFailure(provider: LyricsProvider, query: LyricsQuery, received: String) {
@@ -189,7 +200,7 @@ actor LyricsManager {
             group.addTask { try await work() }
             group.addTask {
                 try await Task.sleep(for: .seconds(seconds))
-                throw LyricsError.notFound
+                throw LyricsError.unavailable
             }
             guard let first = try await group.next() else {
                 group.cancelAll()

@@ -68,9 +68,12 @@ final class PlayerController {
     private var videoModeSwitchVideoId: String?
     /// mpv's `vo`/`wid` point at `videoLayer`; they persist across files.
     private var voConfigured = false
-    /// While attaching, `setVideoMode` alone decides when the picture is
-    /// ready: mpv's reconfig events fire before the synced frame exists.
-    private var videoAttachInFlight = false
+    /// While any attach (or reveal sync) runs, `setVideoMode` alone decides
+    /// when the picture is ready: mpv's reconfig events fire before the
+    /// synced frame exists. A count, because a stale track's attach can
+    /// still be finishing when the next track's starts.
+    private var videoAttachCount = 0
+    private var videoAttachInFlight: Bool { videoAttachCount > 0 }
     /// Track loaded with its prefetched video already attached (see `play`).
     private var carryOverVideoId: String?
     /// Song whose video a warm-up attached in the background while the full
@@ -153,6 +156,8 @@ final class PlayerController {
         setupRemoteCommands()
         observeInterruptions()
         observeAudioSessionReset()
+        // Start watching the network now so the first warm-up has a verdict.
+        _ = VideoWarmPolicy.shared
         startMpv()
     }
 
@@ -832,8 +837,8 @@ extension PlayerController {
     /// only, however long the decoder takes) unless a flip starts waiting on
     /// it, which switches it to the flip's rules.
     private func attachVideoTrack(videoId: String, background: Bool = false) async -> Bool {
-        videoAttachInFlight = true
-        defer { videoAttachInFlight = false }
+        videoAttachCount += 1
+        defer { videoAttachCount -= 1 }
         let flipWaiting = { self.videoModeSwitchInFlight && self.videoModeSwitchVideoId == videoId }
         do {
             // vo/wid persist across files, so the VO only needs (re)pointing
@@ -851,9 +856,9 @@ extension PlayerController {
             }
             guard NowPlaying.shared.videoId == videoId else { return false }
             // Opens the stream over the network: keep it off the main thread.
-            let addResult = await withMpvAsync { mpv in
-                ["video-add", videoURL, "select"].withUnsafeCArg { mpv_command(mpv, $0) }
-            } ?? -1
+            let addResult = await trackCommand(
+                ["video-add", videoURL, "select"], onFile: mpvStringProperty("path")
+            ) ?? -1
             guard addResult == 0 else { throw StreamError.noSuitableFormat }
             guard await waitForVideoTrack(videoId: videoId) else { throw StreamError.noSuitableFormat }
             guard NowPlaying.shared.videoId == videoId else { return false }
@@ -955,6 +960,7 @@ extension PlayerController {
     /// for mpv's restart. The picture is then in sync, but the music pauses
     /// until the decoder has reached the position.
     private func seekVideoIntoSync(videoId: String) async -> Bool {
+        guard NowPlaying.shared.videoId == videoId, muxedVideoId == videoId else { return false }
         let seekAt = currentTime
         videoFlipAwaitingRestart = true
         let seekResult = withMpv { mpv in
@@ -1007,8 +1013,8 @@ extension PlayerController {
                     return
                 }
             }
-            videoAttachInFlight = true
-            defer { videoAttachInFlight = false }
+            videoAttachCount += 1
+            defer { videoAttachCount -= 1 }
             if !videoInSync() {
                 let decoder = mpvStringProperty("hwdec-current") ?? ""
                 if !decoder.isEmpty, decoder != "no" {
@@ -1016,6 +1022,7 @@ extension PlayerController {
                         try? await Task.sleep(nanoseconds: 25_000_000)
                     }
                 }
+                guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
                 if !videoInSync() {
                     _ = await seekVideoIntoSync(videoId: videoId)
                 }
@@ -1065,9 +1072,26 @@ extension PlayerController {
         muxedActive = false
         muxedVideoId = nil
         np.isVideoReady = false
+        let trackId: Int64 = withMpv { mpv in
+            var id = Int64(0)
+            mpv_get_property(mpv, "vid", MPV_FORMAT_INT64, &id)
+            return id
+        } ?? 0
+        guard trackId > 0 else { return }
+        let path = mpvStringProperty("path")
         Task {
-            _ = await withMpvAsync { mpv in ["video-remove"].withUnsafeCArg { mpv_command(mpv, $0) } }
+            _ = await trackCommand(["video-remove", String(trackId)], onFile: path)
         }
+    }
+
+    private func trackCommand(_ args: [String], onFile path: String?) async -> Int32? {
+        guard let path else { return nil }
+        return await withMpvAsync { mpv -> Int32? in
+            guard let current = mpv_get_property_string(mpv, "path") else { return nil }
+            defer { mpv_free(current) }
+            guard String(cString: current) == path else { return nil }
+            return args.withUnsafeCArg { mpv_command(mpv, $0) }
+        } ?? nil
     }
 
     private func mpvStringProperty(_ name: String) -> String? {
@@ -1501,6 +1525,14 @@ extension PlayerController {
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
         MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
+        lastPublishedProgress = PublishedProgress(
+            elapsed: elapsed,
+            at: Date(),
+            rate: np.isPlaying ? 1 : 0,
+            duration: duration,
+            queueIndex: np.queueIndex,
+            queueCount: np.queueSongs.count
+        )
         Log.player.info(
             "NOW_PLAYING_PUBLISH title='\(np.title)' artist='\(np.artist)' " +
             "duration=\(duration) rate=\(nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] ?? 0) " +
@@ -1513,7 +1545,15 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        // The stored elapsed time is from the last progress publish:
+        // republish with the live position so the lock screen doesn't jump
+        // back (and the progress snapshot matches what it shows).
+        let sample = playbackPosition()
+        if sample.dur > 0 {
+            updateNowPlayingProgress(sample: sample)
+        } else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        }
     }
 
     func updateNowPlayingProgress(sample: (pos: TimeInterval, dur: TimeInterval)? = nil, force: Bool = true) {

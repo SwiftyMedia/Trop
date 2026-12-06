@@ -23,15 +23,41 @@ enum SyncBridge {
         )
     }
 
-    static func checkAndSyncIfStale() async {
-        await incremental.checkAndSyncIfStale(options: options) {
-            await LikeStore.shared.refresh()
+    /// The sync currently running, so overlapping callers (Home and Library
+    /// appearing together, a tab switch mid-sync) wait for it instead of
+    /// starting a second full sync. `forced` marks a pull-to-refresh sync.
+    @MainActor private static var inFlight: (task: Task<Void, Never>, forced: Bool)?
+
+    @MainActor static func checkAndSyncIfStale() async {
+        if let inFlight {
+            await inFlight.task.value
+            return
+        }
+        let options = options
+        await run(forced: false) {
+            await incremental.checkAndSyncIfStale(options: options) {
+                await LikeStore.shared.refresh()
+            }
         }
     }
 
-    static func forceFullSync() async {
-        await incremental.forceFullSync(options: options) {
-            await LikeStore.shared.refresh()
+    @MainActor static func forceFullSync() async {
+        if let inFlight, inFlight.forced {
+            await inFlight.task.value
+            return
         }
+        let options = options
+        await run(forced: true) {
+            await incremental.forceFullSync(options: options) {
+                await LikeStore.shared.refresh()
+            }
+        }
+    }
+
+    @MainActor private static func run(forced: Bool, _ work: @escaping @Sendable () async -> Void) async {
+        let task = Task { await work() }
+        inFlight = (task, forced)
+        await task.value
+        if inFlight?.task == task { inFlight = nil }
     }
 }

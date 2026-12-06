@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import UIKit
 
 /// Resolves streams and hands off to PlayerController, trying the client fallback chain.
 actor PlaybackManager {
@@ -36,7 +37,7 @@ actor PlaybackManager {
                 thumbnailUrl: song?.thumbnailUrl
             )
             await MainActor.run {
-                NowPlaying.shared.updateVideoAvailability()
+                NowPlaying.shared.updateVideoAvailability(videoId: videoId)
             }
             return PlaybackResult(
                 streamUrl: localPath.absoluteString,
@@ -146,7 +147,7 @@ actor PlaybackManager {
             videoId: videoId, rowType: rowType, result: result, using: InnerTubeClient.tropShared
         )
         await MainActor.run {
-            NowPlaying.shared.updateVideoAvailability(musicVideoType: type, hasVideo: hasVideo)
+            NowPlaying.shared.updateVideoAvailability(videoId: videoId, musicVideoType: type, hasVideo: hasVideo)
         }
     }
 
@@ -184,7 +185,12 @@ actor PlaybackManager {
     }
 
     func resolveVideoOnlyURL(videoId: String) async throws -> String {
-        let request = StreamResolveRequest(videoId: videoId)
+        var request = StreamResolveRequest(videoId: videoId)
+        // The picture only ever fills the full-width 16:9 stage, so a taller
+        // stream costs data and decode time for pixels nobody sees. Needs a
+        // SwiftyTube that applies videoQuality to video-only streams; older
+        // ones ignore it.
+        request.options.videoQuality = await Self.stageVideoQuality()
         switch try await StreamFallback.resolveVideo(
             request,
             using: InnerTubeClient.tropShared,
@@ -197,6 +203,20 @@ actor PlaybackManager {
         case .hls(let url):
             return url
         }
+    }
+
+    /// The smallest standard height whose 16:9 width covers the video
+    /// stage (the screen's width in pixels): 720p on most iPhones.
+    @MainActor
+    static func stageVideoQuality() -> VideoQuality {
+        let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen }.first
+        guard let screen else { return .p1080 }
+        let stagePixels = Int((screen.bounds.width * screen.nativeScale).rounded())
+        let fitting = VideoQuality.allCases
+            .compactMap { quality in quality.height.map { (quality, $0) } }
+            .sorted { $0.1 < $1.1 }
+            .first { $0.1 * 16 / 9 >= stagePixels }
+        return fitting?.0 ?? .p2160
     }
 
     /// Stable per-launch session id for PoToken minting.

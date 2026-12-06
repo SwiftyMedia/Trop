@@ -64,11 +64,14 @@ actor EpisodePlaybackStore {
         ensureLoaded()
         guard duration > 0, position >= 0 else { return }
         let existing = positions[videoId]
-        // Throttle: skip writes <5s apart unless finished/near-zero.
+        // Throttle: skip writes <5s apart, except the write that first marks
+        // the episode finished. Once the stored record is already finished,
+        // throttle as usual; before, every tick in the finished tail of an
+        // episode re-encoded and persisted the whole positions file.
         if let existing,
            abs(existing.position - position) < 5,
            Date().timeIntervalSince(existing.updatedAt) < 5,
-           !EpisodePosition(position: position, duration: duration, updatedAt: Date()).isFinished {
+           existing.isFinished || !EpisodePosition(position: position, duration: duration, updatedAt: Date()).isFinished {
             return
         }
         positions[videoId] = EpisodePosition(position: position, duration: duration, updatedAt: Date())

@@ -104,7 +104,7 @@ struct LibraryView: View {
                 await accountState.restoreSession()
                 await accountState.fetchAccountInfo()
                 Task {
-                    await SyncBridge.forceFullSync()
+                    await SyncBridge.checkAndSyncIfStale()
                     await loadContent()
                 }
             }

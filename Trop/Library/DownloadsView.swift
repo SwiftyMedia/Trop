@@ -110,7 +110,10 @@ struct DownloadsView: View {
     }
 
     private var songList: some View {
-        VStack(spacing: 0) {
+        // O(n²)
+        let songs = songs
+        let lastIndex = songs.count - 1
+        return VStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                 SongRowView(
                     song: song,
@@ -120,7 +123,7 @@ struct DownloadsView: View {
                     onNavigate: { pendingRoute = $0 }
                 )
 
-                if index < songs.count - 1 {
+                if index < lastIndex {
                     Divider()
                         .padding(.leading, 76)
                 }

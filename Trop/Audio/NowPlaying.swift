@@ -47,6 +47,16 @@ final class NowPlaying {
     var isVideoMode: Bool = false
     var isVideoReady: Bool = false
     var musicVideoType: String?
+    /// The listener's Song/Video choice. Unlike `isVideoMode` (what the
+    /// player shows right now) it survives track changes, so a queue of
+    /// music videos keeps playing as video; only going back to the artwork
+    /// player clears it.
+    @ObservationIgnored var prefersVideoMode = false
+    /// Track whose verdict `hasVideo` holds; nil while the current track's
+    /// availability is still resolving (so `hasVideo == false` means unknown).
+    @ObservationIgnored private(set) var videoAvailabilityVideoId: String?
+    /// Video is only decoded while the full player is on screen.
+    @ObservationIgnored var isFullPlayerVisible = false
 
     private var originalQueue: [SongItem]?
 
@@ -133,6 +143,12 @@ final class NowPlaying {
             queueIndex = 0
             return
         }
+        // Trust the index while it still points at the playing song: a queue
+        // can hold the same song twice, and searching by videoId would jump
+        // to the first copy. Callers that shift entries adjust it first.
+        if queueSongs.indices.contains(queueIndex), queueSongs[queueIndex].videoId == videoId {
+            return
+        }
         if let videoId, let idx = queueSongs.firstIndex(where: { $0.videoId == videoId }) {
             queueIndex = idx
         } else {
@@ -185,7 +201,13 @@ final class NowPlaying {
 
     func moveQueueSongs(from source: IndexSet, to destination: Int) {
         guard !source.isEmpty, queueSongs.indices.contains(source.first ?? -1) else { return }
+        // Follow the current entry through the move by position, not videoId.
+        var positions = Array(queueSongs.indices)
+        positions.move(fromOffsets: source, toOffset: destination)
         queueSongs.move(fromOffsets: source, toOffset: destination)
+        if let moved = positions.firstIndex(of: queueIndex) {
+            queueIndex = moved
+        }
         repairQueueIndex()
         persistQueueState()
     }
@@ -261,7 +283,10 @@ final class NowPlaying {
         self.duration = 0
         self.videoId = videoId
         self.hasVideo = false
-        self.isVideoMode = false
+        self.videoAvailabilityVideoId = nil
+        // In video mode the stage stays up (showing artwork) until the new
+        // track's verdict decides between its video and the artwork player.
+        if !prefersVideoMode { self.isVideoMode = false }
         self.isVideoReady = false
         startTimer()
         loadThumbnail(videoId: videoId, thumbnailUrl: thumbnailUrl)
@@ -307,14 +332,43 @@ final class NowPlaying {
     /// the shared availability check (row type preferred, authoritative
     /// lookup as fallback); this only stores it alongside the type and
     /// pre-warms when there is one to show.
-    func updateVideoAvailability(musicVideoType: String? = nil, hasVideo: Bool = false) {
+    func updateVideoAvailability(videoId: String? = nil, musicVideoType: String? = nil, hasVideo: Bool = false) {
+        // A verdict for a track the listener already skipped past.
+        if let videoId, videoId != self.videoId { return }
         if let musicVideoType {
             self.musicVideoType = musicVideoType
         }
         self.hasVideo = hasVideo
+        videoAvailabilityVideoId = self.videoId
         if hasVideo {
             PlayerController.shared.preloadVideoURL()
         }
+        continueVideoModeIfPreferred()
+        if hasVideo { PlayerController.shared.warmVideoIfUseful() }
+    }
+
+    /// Carries the listener's video choice across tracks once the current
+    /// track's verdict is in: its video when it has one, otherwise the
+    /// artwork player. The video itself attaches once the audio is loaded.
+    func continueVideoModeIfPreferred() {
+        guard prefersVideoMode, let videoId, videoAvailabilityVideoId == videoId else { return }
+        guard hasVideo else {
+            if isVideoMode {
+                withAnimation(.easeInOut(duration: 0.35)) { isVideoMode = false }
+            }
+            return
+        }
+        guard isFullPlayerVisible else { return }
+        if !isVideoMode {
+            withAnimation(.easeInOut(duration: 0.35)) { isVideoMode = true }
+        }
+        PlayerController.shared.attachPreferredVideo(videoId: videoId)
+    }
+
+    /// Back to the artwork player at the listener's request.
+    func leaveVideoMode() {
+        prefersVideoMode = false
+        isVideoMode = false
     }
 
     /// Pre-warms artwork for the previous and upcoming songs so swiping the
@@ -455,8 +509,10 @@ final class NowPlaying {
         stopTimer()
         // Add to `.common` so progress keeps updating while the user scrolls
         // or drags the slider (the default mode pauses the timer).
+        // Main-run-loop timer: already on the main thread, so run the tick
+        // inline instead of allocating and scheduling a Task every 250 ms.
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.timerTick()
             }
         }
@@ -466,9 +522,13 @@ final class NowPlaying {
 
     @MainActor
     private func timerTick() {
-        currentTime = PlayerController.shared.currentTime
-        duration = PlayerController.shared.duration
-        PlayerController.shared.updateNowPlayingProgress()
+        let sample = PlayerController.shared.playbackPosition()
+        if sample.dur > 0 {
+            PlayerController.shared.updateNowPlayingProgress(sample: sample, force: false)
+        } else {
+            currentTime = sample.pos
+            duration = sample.dur
+        }
         SponsorBlockIntegration.shared.tick()
         if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
             let vid = videoId
@@ -648,7 +708,7 @@ func cleanArtistDisplay(_ name: String) -> String {
     }
 
     // Strip trailing year "(2025)" / "[2025]"
-    if let r = try? NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*$") {
+    if let r = ArtistCleanerPatterns.trailingYear {
         tempName = r.stringByReplacingMatches(
             in: tempName,
             range: NSRange(tempName.startIndex..., in: tempName),
@@ -657,9 +717,8 @@ func cleanArtistDisplay(_ name: String) -> String {
     }
 
     // Split on commas, ampersands, and bullet separators (•, ·, |) then drop junk segments
-    let separatorSet = CharacterSet(charactersIn: ",&•·|")
     let parts = tempName
-        .components(separatedBy: separatorSet)
+        .components(separatedBy: ArtistCleanerPatterns.separators)
         .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         .filter { !$0.isEmpty }
 
@@ -670,24 +729,30 @@ func cleanArtistDisplay(_ name: String) -> String {
     return cleanParts.joined(separator: ", ")
 }
 
-private func _isJunkArtistSegment(_ segment: String) -> Bool {
-    let lower = segment.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    if lower.isEmpty || lower == "•" || lower == "·" { return true }
-
-    let junkLabels: Set<String> = [
+private enum ArtistCleanerPatterns {
+    static let trailingYear = try? NSRegularExpression(pattern: "\\s*[\\(\\[]\\d{4}[\\)\\]]\\s*$")
+    static let separators = CharacterSet(charactersIn: ",&•·|")
+    static let junkLabels: Set<String> = [
         "song", "video", "track", "music", "podcast", "episode",
         "album", "playlist", "released", "year", "plays", "views",
         "downloads", "listeners", "subscribers", "watchers", "likes"
     ]
-    if junkLabels.contains(lower) { return true }
-
-    let patterns = [
+    static let junkSegments: [NSRegularExpression] = [
         // Number optionally followed by K/M/B/T and an optional metric word
         "^[\\d,\\.]+[KMBT]?\\s*(views|downloads|listeners|subscribers|plays|watchers|likes?)?$",
         "^\\d{4}$",              // bare year
         "^[\\d,\\.\\s]+[KMBT]?$" // purely numeric / abbreviated counts
-    ]
-    for pattern in patterns where lower.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil {
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+}
+
+private func _isJunkArtistSegment(_ segment: String) -> Bool {
+    let lower = segment.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    if lower.isEmpty || lower == "•" || lower == "·" { return true }
+
+    if ArtistCleanerPatterns.junkLabels.contains(lower) { return true }
+
+    let range = NSRange(lower.startIndex..., in: lower)
+    for regex in ArtistCleanerPatterns.junkSegments where regex.firstMatch(in: lower, range: range) != nil {
         return true
     }
     return false

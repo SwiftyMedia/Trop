@@ -19,10 +19,12 @@ struct LyricsView<ProgressSlider: View>: View {
     @ObservedObject private var likeStore = LikeStore.shared
     @State private var lines: [LyricLine] = []
     @State private var activeIndex: Int = 0
-    @State private var displayTime: TimeInterval = 0
     @State private var showSongMenu = false
-    @State private var instrumentalGaps: [InstrumentalGap] = []
+    @State private var ringGaps: [Int: InstrumentalGap] = [:]
+    @State private var activeGapAfterIndex: Int?
     @State private var romanizedLines: [String?] = []
+    @State private var loadedVideoId: String?
+    @State private var loadedLineIDs: [UUID] = []
 
     struct InstrumentalGap {
         let afterIndex: Int
@@ -58,7 +60,10 @@ struct LyricsView<ProgressSlider: View>: View {
             LyricsMenuSheet()
         }
         .task(id: np.videoId) { await loadLyrics() }
-        .onChange(of: np.currentTime) { _, _ in updateActiveLine() }
+        // The playback-time read lives in this zero-size child, so only it
+        // re-renders on each tick; the lyric list re-renders only when the
+        // active line or interval ring actually changes.
+        .background(LyricsTimeTracker { updateActiveLine(at: $0) })
         .onChange(of: settings.lyricsOffsetSeconds) { _, _ in updateActiveLine() }
         .onChange(of: settings.romanizeCurrentTrack) { _, _ in
             Task { await rebuildRomanization() }
@@ -71,7 +76,6 @@ struct LyricsView<ProgressSlider: View>: View {
                   updatedVideoId == np.videoId else { return }
             Task { await loadLyrics() }
         }
-        .task { await runDisplayTimer() }
     }
 
     // MARK: - Header
@@ -242,8 +246,8 @@ struct LyricsView<ProgressSlider: View>: View {
     /// A lyric line plus its interval ring, which only exists in the hierarchy
     /// while playback is actually inside the gap.
     private func lyricsLineRow(index: Int, line: LyricLine) -> some View {
-        let gap = instrumentalGaps.last(where: { $0.afterIndex == index })
-        let showRing = settings.showIntervalIndicator && gap != nil && isVisibleInGap(gap!)
+        let gap = ringGaps[index]
+        let showRing = settings.showIntervalIndicator && gap != nil && activeGapAfterIndex == index
         let romanized = romanization(for: index)
 
         return VStack(spacing: 0) {
@@ -265,10 +269,9 @@ struct LyricsView<ProgressSlider: View>: View {
             )
 
             if showRing, let gap {
-                IntervalIndicatorView(
+                IntervalIndicatorHost(
                     start: gap.start,
                     end: gap.end - 0.65,
-                    now: displayTime + settings.lyricsOffsetSeconds,
                     color: intervalIndicatorColor
                 )
                 .transition(.opacity.combined(with: .scale(scale: 0.6)))
@@ -339,9 +342,14 @@ struct LyricsView<ProgressSlider: View>: View {
     }
 
     /// The ring disappears slightly before vocals resume, like Metrolist's -650ms.
-    private func isVisibleInGap(_ gap: InstrumentalGap) -> Bool {
-        let t = displayTime + settings.lyricsOffsetSeconds
-        return t >= gap.start && t <= gap.end - 0.65
+    private static func isVisibleInGap(_ gap: InstrumentalGap, at t: TimeInterval) -> Bool {
+        t >= gap.start && t <= gap.end - 0.65
+    }
+
+    private static func ringGapsByLine(_ gaps: [InstrumentalGap]) -> [Int: InstrumentalGap] {
+        var map: [Int: InstrumentalGap] = [:]
+        for gap in gaps { map[gap.afterIndex] = gap }
+        return map
     }
 
     // MARK: - Romanization
@@ -358,27 +366,12 @@ struct LyricsView<ProgressSlider: View>: View {
         }.value
     }
 
-    /// Fires on an adaptive cadence so letter-sync stays smooth while playing
-    private func runDisplayTimer() async {
-        while !Task.isCancelled {
-            let playing = np.isPlaying
-            let hasSynced = lines.contains { $0.startTime != nil }
-            let interval: UInt64 = (playing && hasSynced) ? 120_000_000 : 500_000_000
-            let t = np.currentTime
-            if t != displayTime { displayTime = t }
-            // Keep the highlighted line in sync even if `onChange` for
-            // `np.currentTime` is coalesced by SwiftUI.
-            updateActiveLine()
-            try? await Task.sleep(nanoseconds: interval)
-        }
-    }
-
     // MARK: - Shared Song Info Row
 
     private var songInfoRow: some View {
         HStack(spacing: 12) {
             if let uiImage = np.thumbnailUIImage {
-                Image(uiImage: uiImage.centerCroppedSquare())
+                Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 64, height: 64)
@@ -429,18 +422,28 @@ struct LyricsView<ProgressSlider: View>: View {
 
     // MARK: - Data
 
-    private func loadLyrics() async {
-        guard let videoId = np.videoId else {
-            lines = []
-            return
-        }
+    private func resetForNewLyrics() {
         lines = []
-        instrumentalGaps = []
+        ringGaps = [:]
+        activeGapAfterIndex = nil
         activeIndex = 0
         hasPositionedInitialLyrics = false
         isAutoScrollEnabled = true
         userHasScrolled = false
-        LyricsState.shared.providerName = nil
+        loadedVideoId = nil
+        loadedLineIDs = []
+    }
+
+    private func loadLyrics() async {
+        guard let videoId = np.videoId else {
+            resetForNewLyrics()
+            return
+        }
+        let reloadingSameTrack = loadedVideoId == videoId && !lines.isEmpty
+        if !reloadingSameTrack {
+            resetForNewLyrics()
+            LyricsState.shared.providerName = nil
+        }
 
         guard !Task.isCancelled else { return }
         do {
@@ -448,19 +451,29 @@ struct LyricsView<ProgressSlider: View>: View {
             // A newer load may have started while this one was awaiting.
             guard !Task.isCancelled, np.videoId == videoId else { return }
             guard !result.isEmpty else {
+                if reloadingSameTrack { resetForNewLyrics() }
                 return
             }
+            let resultIDs = result.map(\.id)
+            if reloadingSameTrack, resultIDs == loadedLineIDs { return }
+            if reloadingSameTrack { resetForNewLyrics() }
             let withoutMarkers = result.filter { !Self.isInstrumentalMarker($0) }
             lines = withoutMarkers.isEmpty ? result : withoutMarkers
-            instrumentalGaps = detectGaps(in: result)
+            ringGaps = Self.ringGapsByLine(detectGaps(in: result))
+            loadedVideoId = videoId
+            loadedLineIDs = resultIDs
             updateActiveLine()
             await rebuildRomanization()
         } catch {}
     }
 
     private func updateActiveLine() {
+        updateActiveLine(at: np.currentTime)
+    }
+
+    private func updateActiveLine(at playbackTime: TimeInterval) {
         guard !lines.isEmpty else { return }
-        let t = np.currentTime + settings.lyricsOffsetSeconds
+        let t = playbackTime + settings.lyricsOffsetSeconds
         var idx = 0
         for (i, line) in lines.enumerated() {
             guard let start = line.startTime else { continue }
@@ -473,6 +486,46 @@ struct LyricsView<ProgressSlider: View>: View {
         if idx != activeIndex {
             activeIndex = idx
         }
+        let gapRow = ringGaps.first { Self.isVisibleInGap($0.value, at: t) }?.key
+        if gapRow != activeGapAfterIndex {
+            activeGapAfterIndex = gapRow
+        }
+    }
+}
+
+// MARK: - Time tracking
+
+private struct LyricsTimeTracker: View {
+    let onTick: (TimeInterval) -> Void
+    private let np = NowPlaying.shared
+
+    var body: some View {
+        Color.clear
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .onChange(of: np.currentTime, initial: true) { _, newValue in
+                onTick(newValue)
+            }
+    }
+}
+
+/// Feeds the live position to the ring; only exists while a gap is showing.
+private struct IntervalIndicatorHost: View {
+    let start: TimeInterval
+    let end: TimeInterval
+    let color: Color
+
+    @Environment(SettingsStore.self) private var settings
+    private let np = NowPlaying.shared
+
+    var body: some View {
+        IntervalIndicatorView(
+            start: start,
+            end: end,
+            now: np.currentTime + settings.lyricsOffsetSeconds,
+            color: color
+        )
     }
 }
 

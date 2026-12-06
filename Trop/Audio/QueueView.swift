@@ -29,6 +29,19 @@ struct QueueView<ProgressSlider: View>: View {
             .simultaneousGesture(backSwipeGesture)
     }
 
+    /// The queue as list rows. A queue can hold the same song twice, so a
+    /// row's id is its videoId plus which copy it is: with the videoId alone
+    /// SwiftUI couldn't tell the copies apart and stopped updating rows (the
+    /// current-song highlight stayed on the previous track after a skip).
+    private var queueEntries: [QueueEntry] {
+        var copies: [String: Int] = [:]
+        return np.queueSongs.enumerated().map { index, song in
+            let copy = copies[song.videoId, default: 0]
+            copies[song.videoId] = copy + 1
+            return QueueEntry(index: index, song: song, id: "\(song.videoId)#\(copy)")
+        }
+    }
+
     private var backSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 16)
             .onChanged { _ in
@@ -43,7 +56,7 @@ struct QueueView<ProgressSlider: View>: View {
                       !isScrolling else { return }
                 withAnimation(.easeInOut(duration: 0.3)) {
                     if isVideoMode {
-                        np.isVideoMode = false
+                        np.leaveVideoMode()
                         showQueue = false
                     } else {
                         showQueue = false
@@ -72,8 +85,8 @@ struct QueueView<ProgressSlider: View>: View {
                             .listRowBackground(Color.clear)
                             .listRowSeparator(.hidden)
                     } else {
-                        ForEach(Array(np.queueSongs.enumerated()), id: \.element.videoId) { index, song in
-                            queueRow(song: song, index: index)
+                        ForEach(queueEntries) { entry in
+                            queueRow(song: entry.song, index: entry.index)
                         }
                         .onMove(perform: np.moveQueueSongs)
                     }
@@ -87,8 +100,9 @@ struct QueueView<ProgressSlider: View>: View {
                     isScrolling = (newPhase == .tracking || newPhase == .interacting)
                 }
                 .onAppear {
-                    if np.queueSongs.indices.contains(np.queueIndex) {
-                        proxy.scrollTo(np.queueSongs[np.queueIndex].videoId, anchor: .center)
+                    let entries = queueEntries
+                    if entries.indices.contains(np.queueIndex) {
+                        proxy.scrollTo(entries[np.queueIndex].id, anchor: .center)
                     }
                 }
             }
@@ -133,8 +147,7 @@ struct QueueView<ProgressSlider: View>: View {
     private var queueHeader: some View {
         HStack(spacing: 12) {
             if let uiImage = np.thumbnailUIImage {
-                let cropped = uiImage.centerCroppedSquare()
-                Image(uiImage: cropped)
+                Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 64, height: 64)
@@ -283,7 +296,6 @@ struct QueueView<ProgressSlider: View>: View {
     private func removeSong(at index: Int) {
         guard np.queueSongs.indices.contains(index) else { return }
         let wasCurrent = index == np.queueIndex
-        let removedVideoId = np.queueSongs[index].videoId
         np.queueSongs.remove(at: index)
         if wasCurrent {
             if np.queueSongs.isEmpty {
@@ -301,13 +313,20 @@ struct QueueView<ProgressSlider: View>: View {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
             }
         } else {
+            // The entries after the removed one, the current one included,
+            // move up by one. Tracked by position: repairing by videoId alone
+            // could land on another copy of the current song.
+            if index < np.queueIndex { np.queueIndex -= 1 }
             np.repairQueueIndex()
         }
         np.persistQueueState()
-        if !wasCurrent && removedVideoId == np.videoId {
-            np.repairQueueIndex()
-        }
     }
+}
+
+private struct QueueEntry: Identifiable {
+    let index: Int
+    let song: SongItem
+    let id: String
 }
 
 // MARK: - Queue Song Row

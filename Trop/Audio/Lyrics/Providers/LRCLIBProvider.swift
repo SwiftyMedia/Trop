@@ -78,6 +78,7 @@ enum LyricsError: Error, LocalizedError {
     case notFound
     case decodingFailed
     case requestFailed(Int)
+    case unavailable
 
     var errorDescription: String? {
         switch self {
@@ -85,6 +86,7 @@ enum LyricsError: Error, LocalizedError {
         case .notFound: return "Lyrics not found"
         case .decodingFailed: return "Failed to decode lyrics response"
         case .requestFailed(let code): return "Lyrics request failed (HTTP \(code))"
+        case .unavailable: return "Lyrics provider unavailable"
         }
     }
 }

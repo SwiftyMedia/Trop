@@ -31,6 +31,9 @@ final class PlayerController {
     nonisolated(unsafe) private var _mpv: OpaquePointer?
     /// Serial queue for all mpv property read/write calls
     let mpvAccessQueue = DispatchQueue(label: "com.686udjie.PlayerController.mpvAccess")
+    /// Runs slow commands (see `withMpvAsync`) so they don't hold
+    /// `mpvAccessQueue`, which the main thread reads every playback tick.
+    let mpvSlowCommandQueue = DispatchQueue(label: "com.686udjie.PlayerController.mpvSlowCommand")
 
     nonisolated(unsafe) private var eventLoopThread: Thread?
 
@@ -60,6 +63,28 @@ final class PlayerController {
     nonisolated(unsafe) var videoFlipAwaitingRestart = false
     private var videoAttachTask: Task<Bool, Never>?
     private var videoAttachTaskId: String?
+    /// Track the in-flight `setVideoMode` switch belongs to, so a stale
+    /// switch finishing late doesn't clear the flag for the next track's.
+    private var videoModeSwitchVideoId: String?
+    /// mpv's `vo`/`wid` point at `videoLayer`; they persist across files.
+    private var voConfigured = false
+    /// While any attach (or reveal sync) runs, `setVideoMode` alone decides
+    /// when the picture is ready: mpv's reconfig events fire before the
+    /// synced frame exists. A count, because a stale track's attach can
+    /// still be finishing when the next track's starts.
+    private var videoAttachCount = 0
+    private var videoAttachInFlight: Bool { videoAttachCount > 0 }
+    /// Track loaded with its prefetched video already attached (see `play`).
+    private var carryOverVideoId: String?
+    /// Song whose video a warm-up attached in the background while the full
+    /// player showed the artwork (see `warmVideoIfUseful`). Cleared once a
+    /// flip takes the video over, or when the warm-up is dropped.
+    private var warmVideoId: String?
+    /// Resolved video-only stream URLs (googlevideo URLs live ~6 h) and
+    /// in-flight resolves, so preload, attach and next-track prefetch share
+    /// one request per track.
+    private var videoOnlyURLCache: [String: (url: String, at: Date)] = [:]
+    private var videoOnlyURLTasks: [String: Task<String, Error>] = [:]
 
     var videoLayer: CAMetalLayer = {
         let layer = CAMetalLayer()
@@ -82,6 +107,19 @@ final class PlayerController {
     var pendingResumeAt: TimeInterval = 0
     var nowPlayingInfo = [String: Any]()
     private var pendingSeek: (target: TimeInterval, deadline: Date)?
+    private var lastPublishedProgress: PublishedProgress?
+    private var appliedAudioFilterChain: String?
+    private var appliedGapless: Bool?
+    private var metalCommandQueue: MTLCommandQueue?
+
+    private struct PublishedProgress {
+        let elapsed: TimeInterval
+        let at: Date
+        let rate: Double
+        let duration: TimeInterval
+        let queueIndex: Int
+        let queueCount: Int
+    }
 
     var currentTime: TimeInterval {
         withMpv { mpv in
@@ -99,6 +137,18 @@ final class PlayerController {
         } ?? 0
     }
 
+    /// Position and duration in one hop onto the mpv queue (the playback
+    /// tick used to make three).
+    func playbackPosition() -> (pos: TimeInterval, dur: TimeInterval) {
+        withMpv { mpv in
+            var dur = Double(0)
+            mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
+            var pos = Double(0)
+            mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos)
+            return (pos, dur)
+        } ?? (0, 0)
+    }
+
     enum State: Equatable { case stopped, playing, paused }
 
     private init() {
@@ -106,6 +156,8 @@ final class PlayerController {
         setupRemoteCommands()
         observeInterruptions()
         observeAudioSessionReset()
+        // Start watching the network now so the first warm-up has a verdict.
+        _ = VideoWarmPolicy.shared
         startMpv()
     }
 
@@ -123,11 +175,29 @@ final class PlayerController {
         return result
     }
 
+    /// `withMpv` without blocking the caller, for commands that can take a
+    /// while (opening a stream, rebuilding the VO). Run synchronously from the
+    /// main actor they stalled the video-mode animation for ~150-200 ms.
+    /// The mpv client API is thread-safe; the event loop drains this queue
+    /// before destroying the handle.
+    nonisolated func withMpvAsync<T: Sendable>(_ body: @escaping @Sendable (OpaquePointer) -> T) async -> T? {
+        await withCheckedContinuation { continuation in
+            mpvSlowCommandQueue.async { [self] in
+                guard let handle = mpvAccessQueue.sync(execute: { _mpv }) else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                continuation.resume(returning: body(handle))
+            }
+        }
+    }
+
     // MARK: - Layer helper
 
     func clearVideoLayer() {
-        guard let device = videoLayer.device,
-              let queue = device.makeCommandQueue(),
+        guard let device = videoLayer.device else { return }
+        if metalCommandQueue == nil { metalCommandQueue = device.makeCommandQueue() }
+        guard let queue = metalCommandQueue,
               let commandBuffer = queue.makeCommandBuffer(),
               let drawable = videoLayer.nextDrawable() else { return }
         let descriptor = MTLRenderPassDescriptor()
@@ -202,8 +272,13 @@ extension PlayerController {
         pendingResumeAt = 0
         pendingSeek = nil
         videoModeSwitchInFlight = false
+        videoModeSwitchVideoId = nil
         videoFlipAwaitingRestart = false
-        NowPlaying.shared.isVideoMode = false
+        carryOverVideoId = nil
+        warmVideoId = nil
+        // A carried-over video mode keeps its stage; NowPlaying decides once
+        // the new track's verdict is in.
+        if !NowPlaying.shared.prefersVideoMode { NowPlaying.shared.isVideoMode = false }
         NowPlaying.shared.isVideoReady = false
         if hasPresentedVideo { clearVideoLayer() }
         let isReady = withMpv { _ in true } ?? false
@@ -219,9 +294,22 @@ extension PlayerController {
 
         pendingVideoId = videoId
         let loadStart = skipStart > 0 ? Int(skipStart.rounded(.up)) : 0
-        let loadArguments = loadStart > 0
-            ? ["loadfile", url.absoluteString, "replace", "-1", "start=\(loadStart)"]
-            : ["loadfile", url.absoluteString, "replace"]
+        var fileOptions: [String] = []
+        if loadStart > 0 { fileOptions.append("start=\(loadStart)") }
+        // Video mode carrying over with the next video already resolved:
+        // load it as an external track of this file so picture and sound
+        // start together, instead of attaching mid-song and seeking to sync
+        // (which makes the audio skip).
+        if let videoId, !url.isFileURL, let videoURL = carryOverVideoURL(videoId: videoId) {
+            fileOptions.append("external-files-append=%\(videoURL.utf8.count)%\(videoURL)")
+            loadedVideoOnlyURL = videoURL
+            muxedVideoId = videoId
+            muxedActive = true
+            carryOverVideoId = videoId
+        }
+        let loadArguments = fileOptions.isEmpty
+            ? ["loadfile", url.absoluteString, "replace"]
+            : ["loadfile", url.absoluteString, "replace", "-1", fileOptions.joined(separator: ",")]
         Log.player.info(
             "TRANSITION play videoId=\(videoId ?? "nil") isNewSong=\(isNewSong) muxedActive=\(muxedActive) "
                 + "url=\(url.absoluteString.prefix(80))"
@@ -232,6 +320,9 @@ extension PlayerController {
         } ?? -1
         if cmdResult != 0 {
             Log.player.error("mpv_command loadfile failed result=\(cmdResult)")
+            muxedActive = false
+            muxedVideoId = nil
+            carryOverVideoId = nil
             pendingVideoId = nil
             return
         }
@@ -323,10 +414,26 @@ extension PlayerController {
             return filters.joined(separator: ",")
         }()
 
-        withMpv { mpv in
-            mpv_set_property_string(mpv, "gapless-audio", gapless ? "yes" : "no")
-            let result = mpv_set_property_string(mpv, "af", chain.isEmpty ? "" : chain)
-            if result < 0 { Log.player.error("Failed to set af chain '\(chain)': mpv error \(result)") }
+        let gaplessChanged = appliedGapless != gapless
+        let chainChanged = appliedAudioFilterChain != chain
+        if gaplessChanged || chainChanged {
+            let applied = withMpv { mpv -> (gapless: Bool, chain: Bool) in
+                var gaplessOK = true
+                if gaplessChanged {
+                    gaplessOK = mpv_set_property_string(mpv, "gapless-audio", gapless ? "yes" : "no") >= 0
+                }
+                var chainOK = true
+                if chainChanged {
+                    let result = mpv_set_property_string(mpv, "af", chain.isEmpty ? "" : chain)
+                    if result < 0 { Log.player.error("Failed to set af chain '\(chain)': mpv error \(result)") }
+                    chainOK = result >= 0
+                }
+                return (gaplessOK, chainOK)
+            }
+            if let applied {
+                if gaplessChanged, applied.gapless { appliedGapless = gapless }
+                if chainChanged, applied.chain { appliedAudioFilterChain = chain }
+            }
         }
         applyPlayerVolume()
     }
@@ -411,6 +518,13 @@ extension PlayerController {
         mpv_set_option_string(mpv, "cache-secs", "120")
         mpv_set_option_string(mpv, "demuxer-max-bytes", "200M")
         mpv_set_option_string(mpv, "gapless-audio", "yes")
+        // Keep compiled GPU shaders between video starts and launches
+        // (~70 ms of SPIR-V translation on every VO init otherwise).
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let dir = caches.appendingPathComponent("mpv-shaders", isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            mpv_set_option_string(mpv, "gpu-shader-cache-dir", dir.path)
+        }
     }
 
     nonisolated private static func applyPostInitProperties(_ mpv: OpaquePointer) {
@@ -458,6 +572,7 @@ extension PlayerController {
             }
         }
         mpvAccessQueue.sync { self._mpv = nil }
+        mpvSlowCommandQueue.sync {}
         mpv_destroy(mpv)
     }
 
@@ -498,6 +613,12 @@ extension PlayerController {
             self.assertAudioSession()
             self.setNowPlayingMetadata()
             self.applyPendingResumeIfNeeded()
+            if let loadedId = pendingVideoId, self.carryOverVideoId == loadedId {
+                self.carryOverVideoId = nil
+                self.verifyCarriedOverVideo(videoId: loadedId)
+            }
+            NowPlaying.shared.continueVideoModeIfPreferred()
+            self.warmVideoIfUseful()
             let checkId = pendingVideoId
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -527,7 +648,9 @@ extension PlayerController {
                 Task { @MainActor in
                     let ok = self.muxedActive && NowPlaying.shared.videoId == self.muxedVideoId
                     guard ok else { return }
-                    if self.hasPresentedVideo { self.clearVideoLayer() }
+                    // An off-screen layer (warm-up) has nothing to clear, and
+                    // nextDrawable there can stall the main thread.
+                    if self.hasPresentedVideo, self.isVideoLayerOnScreen { self.clearVideoLayer() }
                     // Only the flip owns the mount; background prerender must
                     // never pop the UI (ready is still recorded below).
                     if self.videoModeSwitchInFlight { NowPlaying.shared.isVideoMode = true }
@@ -539,7 +662,7 @@ extension PlayerController {
                 let ok = self.muxedActive && NowPlaying.shared.videoId == self.muxedVideoId
                 guard ok else { return }
                 if self.videoModeSwitchInFlight { NowPlaying.shared.isVideoMode = true }
-                NowPlaying.shared.isVideoReady = true
+                if !self.videoAttachInFlight { NowPlaying.shared.isVideoReady = true }
                 self.hasPresentedVideo = true
             }
         }
@@ -550,7 +673,7 @@ extension PlayerController {
             let ok = self.muxedActive && NowPlaying.shared.videoId == self.muxedVideoId
             guard ok else { return }
             if self.videoModeSwitchInFlight { NowPlaying.shared.isVideoMode = true }
-            NowPlaying.shared.isVideoReady = true
+            if !self.videoAttachInFlight { NowPlaying.shared.isVideoReady = true }
             self.hasPresentedVideo = true
         }
     }
@@ -563,7 +686,7 @@ extension PlayerController {
             self.videoFlipAwaitingRestart = false
             guard ok else { return }
             if self.videoModeSwitchInFlight { NowPlaying.shared.isVideoMode = true }
-            NowPlaying.shared.isVideoReady = true
+            if !self.videoAttachInFlight { NowPlaying.shared.isVideoReady = true }
             self.hasPresentedVideo = true
         }
     }
@@ -605,9 +728,19 @@ extension PlayerController {
         // No real video (e.g. art-track): stay in the big player, do nothing.
         guard NowPlaying.shared.hasVideo else { return }
         guard let videoId = NowPlaying.shared.videoId else { return }
+        NowPlaying.shared.prefersVideoMode = true
+        // The flip takes the warm-up's video over: it stays for the song.
+        let wasWarm = warmVideoId == videoId
+        let warmAttaching = videoAttachTask != nil && videoAttachTaskId == videoId
+        warmVideoId = nil
         if muxedActive {
+            if wasWarm, muxedVideoId == videoId, warmAttaching || !videoInSync() {
+                revealUnsyncedVideo(videoId: videoId)
+                return
+            }
             NowPlaying.shared.isVideoMode = true
             NowPlaying.shared.isVideoReady = true
+            prefetchNextVideo()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 100_000_000)
                 guard NowPlaying.shared.videoId == videoId,
@@ -625,23 +758,32 @@ extension PlayerController {
         }
         guard !videoModeSwitchInFlight else { return }
         videoModeSwitchInFlight = true
+        videoModeSwitchVideoId = videoId
         NowPlaying.shared.isVideoMode = true
         NowPlaying.shared.isVideoReady = false
         Task {
-            defer { videoModeSwitchInFlight = false }
-            if loadedVideoOnlyURL != nil {
-                try? await Task.sleep(nanoseconds: 100_000_000)
-                guard NowPlaying.shared.videoId == videoId else { return }
+            defer {
+                if videoModeSwitchVideoId == videoId {
+                    videoModeSwitchInFlight = false
+                    videoModeSwitchVideoId = nil
+                }
             }
+            // Let the stage mount first so the VO starts at its final size
+            // (a stage that is already up skips this).
+            for _ in 0..<20 where !isVideoLayerOnScreen {
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            guard NowPlaying.shared.videoId == videoId else { return }
             do {
                 guard await ensureVideoAttached(videoId: videoId) else {
                     throw StreamError.noSuitableFormat
                 }
-                guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
-                try? await Task.sleep(nanoseconds: 250_000_000)
+                // The attach returns once the synced frame is on screen, so
+                // the artwork can cross-fade straight to it.
                 guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
                 Log.player.debug("TRANSITION video flipped videoId=\(videoId)")
                 NowPlaying.shared.isVideoReady = true
+                prefetchNextVideo()
                 return
             } catch {
                 Log.player.debug("video attach failed, falling back to EDL replace: \(error)")
@@ -672,14 +814,14 @@ extension PlayerController {
         }
     }
 
-    func ensureVideoAttached(videoId: String) async -> Bool {
+    func ensureVideoAttached(videoId: String, background: Bool = false) async -> Bool {
         if muxedActive, muxedVideoId == videoId { return true }
         if let task = videoAttachTask, videoAttachTaskId == videoId {
             return await task.value
         }
         let task = Task<Bool, Never> { [weak self] in
             guard let self else { return false }
-            return await self.attachVideoTrack(videoId: videoId)
+            return await self.attachVideoTrack(videoId: videoId, background: background)
         }
         videoAttachTask = task
         videoAttachTaskId = videoId
@@ -691,44 +833,56 @@ extension PlayerController {
         return result
     }
 
-    private func attachVideoTrack(videoId: String) async -> Bool {
+    /// `background`: a warm-up. It never pauses the music to sync (refresh
+    /// only, however long the decoder takes) unless a flip starts waiting on
+    /// it, which switches it to the flip's rules.
+    private func attachVideoTrack(videoId: String, background: Bool = false) async -> Bool {
+        videoAttachCount += 1
+        defer { videoAttachCount -= 1 }
+        let flipWaiting = { self.videoModeSwitchInFlight && self.videoModeSwitchVideoId == videoId }
         do {
-            // Already initialized at the right size by preload? Don't churn.
-            if voWarmedVideoId != videoId || videoLayerDrifted() {
+            // vo/wid persist across files, so the VO only needs (re)pointing
+            // at the layer the first time or after the layer was resized.
+            if !voConfigured || videoLayerDrifted() {
                 setVideoTrack()
             }
             let videoURL: String
             if let preloaded = loadedVideoOnlyURL {
                 videoURL = preloaded
             } else {
-                videoURL = try await PlaybackManager.shared.resolveVideoOnlyURL(videoId: videoId)
+                videoURL = try await videoOnlyURL(for: videoId)
                 guard NowPlaying.shared.videoId == videoId else { return false }
                 loadedVideoOnlyURL = videoURL
             }
             guard NowPlaying.shared.videoId == videoId else { return false }
-            let addResult = withMpv { mpv in
-                ["video-add", videoURL, "select"].withUnsafeCArg { mpv_command(mpv, $0) }
-            } ?? -1
+            // Opens the stream over the network: keep it off the main thread.
+            let addResult = await trackCommand(
+                ["video-add", videoURL, "select"], onFile: mpvStringProperty("path")
+            ) ?? -1
             guard addResult == 0 else { throw StreamError.noSuitableFormat }
             guard await waitForVideoTrack(videoId: videoId) else { throw StreamError.noSuitableFormat }
             guard NowPlaying.shared.videoId == videoId else { return false }
             muxedVideoId = videoId
             muxedActive = true
             voInitDrawableSize = videoLayer.drawableSize
-            // video-add starts at 0 while audio is live — seek both to now.
-            let syncAt = currentTime
-            videoFlipAwaitingRestart = true
-            let seekResult = withMpv { mpv in
-                ["seek", String(syncAt), "absolute"].withUnsafeCArg { mpv_command(mpv, $0) }
-            } ?? -1
-            guard seekResult == 0 else {
-                videoFlipAwaitingRestart = false
-                throw StreamError.noSuitableFormat
+            // The added track starts reading at 0. Re-selecting it makes mpv
+            // seek just that track to the playback position while the music
+            // keeps playing; a global seek silences the audio until the video
+            // has caught up.
+            if background, !flipWaiting() {
+                // Warm-up: the listener is only hearing the song, so never
+                // pause it. The decoder catches up as fast as it can.
+                if await resyncVideoTrack(videoId: videoId, background: true) { return true }
+                guard NowPlaying.shared.videoId == videoId else { return false }
+                if !flipWaiting() { return true }
+                // A flip started waiting while the warm-up synced: finish the
+                // flip's way (a seek when decoding in software).
             }
-            _ = await waitForFlipRestart(videoId: videoId)
+            if await resyncVideoTrack(videoId: videoId) { return true }
             guard NowPlaying.shared.videoId == videoId else { return false }
-            videoFlipAwaitingRestart = false
-            return true
+            // Fallback: seek audio and video together (audio pauses briefly).
+            guard await seekVideoIntoSync(videoId: videoId) else { throw StreamError.noSuitableFormat }
+            return NowPlaying.shared.videoId == videoId
         } catch {
             videoFlipAwaitingRestart = false
             Log.player.debug("video attach failed videoId=\(videoId): \(error)")
@@ -736,27 +890,265 @@ extension PlayerController {
         }
     }
 
-    private func waitForVideoTrack(videoId: String) async -> Bool {
-        for _ in 0..<60 {
+    /// Deselects and reselects the just-added video track: mpv then
+    /// "refresh seeks" that track alone to the current position (audio is
+    /// untouched) and the picture joins in sync. Waits for the first frame.
+    /// Returns false if no in-sync frame arrives, so the caller falls back to
+    /// a seek.
+    ///
+    /// Hardware decoding only. The refreshed track decodes from the previous
+    /// keyframe while playback keeps moving, so it needs a decoder much faster
+    /// than realtime. Software decoding (the simulator, or a codec the device
+    /// can't decode in hardware) can trail for seconds; a seek's fixed target
+    /// is faster there, even though the music pauses for it.
+    ///
+    /// `background` (warm-up): any decoder, with a long budget, since nobody
+    /// is watching yet and the alternative would pause the music. It gives up
+    /// early only when a flip starts waiting and decoding is in software.
+    private func resyncVideoTrack(videoId: String, background: Bool = false) async -> Bool {
+        if !background {
+            guard let configured = mpvStringProperty("hwdec"), configured != "no" else { return false }
+        }
+        let flipWaiting = { self.videoModeSwitchInFlight && self.videoModeSwitchVideoId == videoId }
+        let trackId: Int64 = withMpv { mpv in
+            var id = Int64(0)
+            mpv_get_property(mpv, "vid", MPV_FORMAT_INT64, &id)
+            return id
+        } ?? 0
+        guard trackId > 0 else { return false }
+        // mpv skips the refresh seek for a video track whose demuxer hasn't
+        // read a packet yet (demux.c refresh_track), and the track then
+        // decodes from 0 and drops frames until it catches up with the audio.
+        // The first decoded frame proves the read started. video-params
+        // can't tell: it falls back to the codec size.
+        var readStarted = false
+        for _ in 0..<(background ? 400 : 150) {
             guard NowPlaying.shared.videoId == videoId else { return false }
-            let width: Int64 = withMpv { mpv in
-                var w = Int64(0)
-                mpv_get_property(mpv, "video-params/w", MPV_FORMAT_INT64, &w)
-                return w
-            } ?? 0
-            if width > 0 { return true }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            if decodedVideoWidth() > 0 {
+                readStarted = true
+                break
+            }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        guard readStarted else { return false }
+        let decoder = mpvStringProperty("hwdec-current") ?? ""
+        let softwareDecoding = decoder.isEmpty || decoder == "no"
+        guard background || !softwareDecoding else { return false }
+        // Re-selecting rebuilds the decoder and VO: keep it off the main thread.
+        _ = await withMpvAsync { mpv in
+            mpv_set_property_string(mpv, "vid", "no")
+            var id = trackId
+            mpv_set_property(mpv, "vid", MPV_FORMAT_INT64, &id)
+        }
+        // Covers the range request for the new position plus the catch-up;
+        // past it, stop waiting and seek.
+        for _ in 0..<(background ? 480 : 60) {
+            guard NowPlaying.shared.videoId == videoId else { return false }
+            if background, softwareDecoding, flipWaiting() { return false }
+            let configured: Bool = withMpv { mpv in
+                var flag = Int32(0)
+                mpv_get_property(mpv, "vo-configured", MPV_FORMAT_FLAG, &flag)
+                return flag != 0
+            } ?? false
+            if configured { return abs(avsyncSeconds()) < 0.5 }
+            try? await Task.sleep(nanoseconds: 25_000_000)
+        }
+        return false
+    }
+
+    /// Seeks audio and video together to the playback position and waits
+    /// for mpv's restart. The picture is then in sync, but the music pauses
+    /// until the decoder has reached the position.
+    private func seekVideoIntoSync(videoId: String) async -> Bool {
+        guard NowPlaying.shared.videoId == videoId, muxedVideoId == videoId else { return false }
+        let seekAt = currentTime
+        videoFlipAwaitingRestart = true
+        let seekResult = withMpv { mpv in
+            ["seek", String(seekAt), "absolute"].withUnsafeCArg { mpv_command(mpv, $0) }
+        } ?? -1
+        guard seekResult == 0 else {
+            videoFlipAwaitingRestart = false
+            return false
+        }
+        _ = await waitForFlipRestart(videoId: videoId)
+        videoFlipAwaitingRestart = false
+        return true
+    }
+
+    /// The VO is showing video within 0.25 s of the audio.
+    private func videoInSync() -> Bool {
+        withMpv { mpv in
+            var flag = Int32(0)
+            mpv_get_property(mpv, "vo-configured", MPV_FORMAT_FLAG, &flag)
+            guard flag != 0 else { return false }
+            var drift = Double(0)
+            guard mpv_get_property(mpv, "avsync", MPV_FORMAT_DOUBLE, &drift) >= 0 else { return false }
+            return abs(drift) < 0.25
+        } ?? false
+    }
+
+    /// A flip onto a warm-up that isn't in sync yet (still attaching, or the
+    /// decoder still catching up): the stage shows the artwork while the
+    /// sync finishes the flip's way, so it can take a seek.
+    private func revealUnsyncedVideo(videoId: String) {
+        videoModeSwitchInFlight = true
+        videoModeSwitchVideoId = videoId
+        NowPlaying.shared.isVideoMode = true
+        NowPlaying.shared.isVideoReady = false
+        Task {
+            defer {
+                if videoModeSwitchVideoId == videoId {
+                    videoModeSwitchInFlight = false
+                    videoModeSwitchVideoId = nil
+                }
+            }
+            if let task = videoAttachTask, videoAttachTaskId == videoId {
+                _ = await task.value
+            }
+            guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
+            // The warm-up failed: attach now.
+            if !(muxedActive && muxedVideoId == videoId) {
+                guard await ensureVideoAttached(videoId: videoId) else {
+                    NowPlaying.shared.isVideoMode = false
+                    return
+                }
+            }
+            videoAttachCount += 1
+            defer { videoAttachCount -= 1 }
+            if !videoInSync() {
+                let decoder = mpvStringProperty("hwdec-current") ?? ""
+                if !decoder.isEmpty, decoder != "no" {
+                    for _ in 0..<60 where !videoInSync() {
+                        try? await Task.sleep(nanoseconds: 25_000_000)
+                    }
+                }
+                guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
+                if !videoInSync() {
+                    _ = await seekVideoIntoSync(videoId: videoId)
+                }
+            }
+            guard NowPlaying.shared.videoId == videoId, NowPlaying.shared.isVideoMode else { return }
+            NowPlaying.shared.isVideoReady = true
+            prefetchNextVideo()
+        }
+    }
+
+    // MARK: Warm-up
+
+    /// Attaches the current song's video in the background while the full
+    /// player shows the artwork, so the first flip is a reveal instead of a
+    /// stream open, seek and decoder catch-up. Only while the full player is
+    /// up, where the flip lives, and not in Low Power Mode, Low Data Mode or
+    /// on cellular. Dropped again when the player closes without a flip
+    /// (`coolWarmVideo`).
+    func warmVideoIfUseful() {
+        let np = NowPlaying.shared
+        guard let videoId = np.videoId, np.isFullPlayerVisible, !np.isVideoMode, !np.prefersVideoMode,
+              np.hasVideo, np.videoAvailabilityVideoId == videoId else { return }
+        // The audio file must be loaded: a video track joins a loaded file.
+        // (currentVideoId alone can't tell when the queue repeats a song.)
+        guard currentVideoId == videoId, pendingVideoId == nil else { return }
+        guard !muxedActive, !videoModeSwitchInFlight, videoAttachTask == nil, carryOverVideoId == nil,
+              warmVideoId == nil, VideoWarmPolicy.shared.allowsWarmUp else { return }
+        warmVideoId = videoId
+        if !isVideoLayerOnScreen { presizeVideoLayerForExpectedFrame() }
+        Task {
+            let ok = await ensureVideoAttached(videoId: videoId, background: true)
+            if !ok, warmVideoId == videoId { warmVideoId = nil }
+            coolWarmVideo()
+        }
+    }
+
+    /// Drops a warm-up's video once the full player has closed without a
+    /// flip, so no video streams that nobody can see.
+    func coolWarmVideo() {
+        guard let videoId = warmVideoId else { return }
+        let np = NowPlaying.shared
+        guard !np.isFullPlayerVisible, !np.isVideoMode, !videoModeSwitchInFlight else { return }
+        // An attach in flight finishes first and calls back here.
+        guard !(videoAttachTask != nil && videoAttachTaskId == videoId) else { return }
+        warmVideoId = nil
+        guard muxedActive, muxedVideoId == videoId else { return }
+        muxedActive = false
+        muxedVideoId = nil
+        np.isVideoReady = false
+        let trackId: Int64 = withMpv { mpv in
+            var id = Int64(0)
+            mpv_get_property(mpv, "vid", MPV_FORMAT_INT64, &id)
+            return id
+        } ?? 0
+        guard trackId > 0 else { return }
+        let path = mpvStringProperty("path")
+        Task {
+            _ = await trackCommand(["video-remove", String(trackId)], onFile: path)
+        }
+    }
+
+    private func trackCommand(_ args: [String], onFile path: String?) async -> Int32? {
+        guard let path else { return nil }
+        return await withMpvAsync { mpv -> Int32? in
+            guard let current = mpv_get_property_string(mpv, "path") else { return nil }
+            defer { mpv_free(current) }
+            guard String(cString: current) == path else { return nil }
+            return args.withUnsafeCArg { mpv_command(mpv, $0) }
+        } ?? nil
+    }
+
+    private func mpvStringProperty(_ name: String) -> String? {
+        withMpv { mpv in
+            guard let value = mpv_get_property_string(mpv, name) else { return nil }
+            defer { mpv_free(value) }
+            return String(cString: value)
+        } ?? nil
+    }
+
+    /// Width of the last frame the video decoder produced; 0 before the first.
+    private func decodedVideoWidth() -> Int64 {
+        withMpv { mpv in
+            var w = Int64(0)
+            guard mpv_get_property(mpv, "video-dec-params/w", MPV_FORMAT_INT64, &w) >= 0 else { return 0 }
+            return w
+        } ?? 0
+    }
+
+    private func avsyncSeconds() -> Double {
+        withMpv { mpv in
+            var value = Double(0)
+            mpv_get_property(mpv, "avsync", MPV_FORMAT_DOUBLE, &value)
+            return value
+        } ?? 0
+    }
+
+    // Short polls: these gate the picture, so 100 ms steps added up to
+    // ~200 ms of dead time per switch. The overall timeouts are unchanged.
+    private func waitForVideoTrack(videoId: String) async -> Bool {
+        for _ in 0..<240 {
+            guard NowPlaying.shared.videoId == videoId else { return false }
+            if videoParamsWidth() > 0 { return true }
+            try? await Task.sleep(nanoseconds: 25_000_000)
         }
         return false
     }
 
     private func waitForFlipRestart(videoId: String) async -> Bool {
-        for _ in 0..<50 {
+        for _ in 0..<200 {
             guard NowPlaying.shared.videoId == videoId else { return false }
             if !videoFlipAwaitingRestart { return true }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: 25_000_000)
         }
         return false
+    }
+
+    private func videoParamsWidth() -> Int64 {
+        withMpv { mpv in
+            var w = Int64(0)
+            mpv_get_property(mpv, "video-params/w", MPV_FORMAT_INT64, &w)
+            return w
+        } ?? 0
+    }
+
+    private var isVideoLayerOnScreen: Bool {
+        (videoLayer.superlayer?.delegate as? UIView)?.window != nil
     }
 
     func preloadVideoURL() {
@@ -765,7 +1157,7 @@ extension PlayerController {
         Task {
             if loadedVideoOnlyURL == nil {
                 do {
-                    let url = try await PlaybackManager.shared.resolveVideoOnlyURL(videoId: videoId)
+                    let url = try await videoOnlyURL(for: videoId)
                     guard NowPlaying.shared.videoId == videoId, loadedVideoOnlyURL == nil else { return }
                     loadedVideoOnlyURL = url
                 } catch {
@@ -776,6 +1168,81 @@ extension PlayerController {
         }
     }
 
+    /// One resolve per track, shared by preload, attach and prefetch.
+    private func videoOnlyURL(for videoId: String) async throws -> String {
+        if let hit = videoOnlyURLCache[videoId], Date().timeIntervalSince(hit.at) < 3600 {
+            return hit.url
+        }
+        if let task = videoOnlyURLTasks[videoId] {
+            return try await task.value
+        }
+        let task = Task { try await PlaybackManager.shared.resolveVideoOnlyURL(videoId: videoId) }
+        videoOnlyURLTasks[videoId] = task
+        defer { videoOnlyURLTasks[videoId] = nil }
+        let url = try await task.value
+        if videoOnlyURLCache.count >= 16 {
+            videoOnlyURLCache = videoOnlyURLCache.filter { Date().timeIntervalSince($0.value.at) < 3600 }
+            if videoOnlyURLCache.count >= 16 { videoOnlyURLCache.removeAll() }
+        }
+        videoOnlyURLCache[videoId] = (url, Date())
+        return url
+    }
+
+    /// Video mode only: resolves the next track's verdict and video stream
+    /// while this one plays, so the next track can start with its picture
+    /// attached (see `play`) and its verdict is a cache hit.
+    private func prefetchNextVideo() {
+        let np = NowPlaying.shared
+        guard np.prefersVideoMode, np.hasNext else { return }
+        let next = np.queueSongs[np.queueIndex + 1]
+        guard videoOnlyURLCache[next.videoId] == nil, videoOnlyURLTasks[next.videoId] == nil else { return }
+        Task {
+            guard let result = try? await PlaybackManager.shared.resolve(videoId: next.videoId) else { return }
+            let hasVideo = await VideoAvailability.shared.hasVideo(
+                videoId: next.videoId, rowType: next.musicVideoType, result: result, using: InnerTubeClient.tropShared
+            )
+            guard hasVideo, NowPlaying.shared.prefersVideoMode else { return }
+            _ = try? await videoOnlyURL(for: next.videoId)
+        }
+    }
+
+    /// The prefetched video URL to load alongside `videoId`'s audio, when
+    /// video mode is carrying over onto a visible player with a ready VO.
+    private func carryOverVideoURL(videoId: String) -> String? {
+        let np = NowPlaying.shared
+        guard np.prefersVideoMode, np.isFullPlayerVisible, voConfigured, !videoLayerDrifted() else { return nil }
+        guard let hit = videoOnlyURLCache[videoId], Date().timeIntervalSince(hit.at) < 3600 else { return nil }
+        return hit.url
+    }
+
+    /// Safety net for a carried-over video: if no frame size shows up
+    /// (expired URL, open failure), fall back to a normal attach.
+    private func verifyCarriedOverVideo(videoId: String) {
+        Task {
+            for _ in 0..<120 {
+                guard NowPlaying.shared.videoId == videoId, muxedVideoId == videoId else { return }
+                if videoParamsWidth() > 0 {
+                    prefetchNextVideo()
+                    return
+                }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+            guard NowPlaying.shared.videoId == videoId, muxedVideoId == videoId else { return }
+            videoOnlyURLCache[videoId] = nil
+            loadedVideoOnlyURL = nil
+            muxedActive = false
+            muxedVideoId = nil
+            NowPlaying.shared.continueVideoModeIfPreferred()
+        }
+    }
+
+    /// Attaches the current track's video when video mode carries over and
+    /// nothing is attached yet; a video track can only join a loaded file.
+    func attachPreferredVideo(videoId: String) {
+        guard currentVideoId == videoId, !muxedActive, !videoModeSwitchInFlight else { return }
+        setVideoMode()
+    }
+
     private func isVideoPrerendered(videoId: String) -> Bool {
         loadedVideoOnlyURL != nil && voWarmedVideoId == videoId
             && muxedActive && muxedVideoId == videoId
@@ -783,13 +1250,17 @@ extension PlayerController {
 
     func handleVideoStreamFailure() {
         guard muxedActive || videoModeSwitchInFlight else { return }
+        if let id = muxedVideoId ?? videoModeSwitchVideoId { videoOnlyURLCache[id] = nil }
         loadedMuxedURL = nil
         loadedVideoOnlyURL = nil
         voWarmedVideoId = nil
         muxedActive = false
         muxedVideoId = nil
         videoModeSwitchInFlight = false
+        videoModeSwitchVideoId = nil
         videoFlipAwaitingRestart = false
+        carryOverVideoId = nil
+        warmVideoId = nil
         NowPlaying.shared.isVideoMode = false
         NowPlaying.shared.isVideoReady = false
     }
@@ -811,6 +1282,7 @@ extension PlayerController {
             mpv_set_property(mpv, "wid", MPV_FORMAT_INT64, &widCopy)
             mpv_set_property_string(mpv, "vid", "auto")
         }
+        voConfigured = true
         setVideoCrop(.none)
     }
 
@@ -819,7 +1291,9 @@ extension PlayerController {
             .compactMap { $0 as? UIWindowScene }
             .flatMap { $0.windows }
         guard let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first else { return }
-        let width = window.bounds.width - 64
+        // The video stage spans the full width at 16:9 (FullPlayerView), so
+        // a VO started off screen keeps its size once the stage mounts.
+        let width = window.bounds.width
         guard width > 0 else { return }
         let height = width * 9 / 16
         let scale = window.screen.nativeScale > 0 ? window.screen.nativeScale : 3
@@ -1051,6 +1525,14 @@ extension PlayerController {
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
         MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
+        lastPublishedProgress = PublishedProgress(
+            elapsed: elapsed,
+            at: Date(),
+            rate: np.isPlaying ? 1 : 0,
+            duration: duration,
+            queueIndex: np.queueIndex,
+            queueCount: np.queueSongs.count
+        )
         Log.player.info(
             "NOW_PLAYING_PUBLISH title='\(np.title)' artist='\(np.artist)' " +
             "duration=\(duration) rate=\(nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] ?? 0) " +
@@ -1063,18 +1545,20 @@ extension PlayerController {
         if let image = np.thumbnailUIImage {
             nowPlayingInfo[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        // The stored elapsed time is from the last progress publish:
+        // republish with the live position so the lock screen doesn't jump
+        // back (and the progress snapshot matches what it shows).
+        let sample = playbackPosition()
+        if sample.dur > 0 {
+            updateNowPlayingProgress(sample: sample)
+        } else {
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = nowPlayingInfo
+        }
     }
 
-    func updateNowPlayingProgress() {
-        let props: (dur: Double, pos: Double)? = withMpv { mpv in
-            var dur = Double(0)
-            mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
-            var pos = Double(0)
-            mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos)
-            return (dur, pos)
-        }
-        guard var props, props.dur > 0 else { return }
+    func updateNowPlayingProgress(sample: (pos: TimeInterval, dur: TimeInterval)? = nil, force: Bool = true) {
+        var props = sample ?? playbackPosition()
+        guard props.dur > 0 else { return }
         let np = NowPlaying.shared
 
         if let seek = pendingSeek {
@@ -1085,17 +1569,37 @@ extension PlayerController {
             }
         }
 
+        np.duration = props.dur
+        np.currentTime = props.pos
+
+        let rate: Double = np.isPlaying ? 1 : 0
+        let now = Date()
+        if !force, let last = lastPublishedProgress,
+           last.rate == rate,
+           abs(last.duration - props.dur) < 0.5,
+           last.queueIndex == np.queueIndex,
+           last.queueCount == np.queueSongs.count {
+            let expected = last.elapsed + now.timeIntervalSince(last.at) * last.rate
+            if abs(expected - props.pos) < 1 { return }
+        }
+
         var info = nowPlayingInfo
         info[MPMediaItemPropertyPlaybackDuration] = props.dur
-        np.duration = props.dur
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = props.pos
-        np.currentTime = props.pos
-        info[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
+        info[MPNowPlayingInfoPropertyPlaybackRate] = rate
         info[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
         info[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count
         nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = np.isPlaying ? .playing : .paused
+        lastPublishedProgress = PublishedProgress(
+            elapsed: props.pos,
+            at: now,
+            rate: rate,
+            duration: props.dur,
+            queueIndex: np.queueIndex,
+            queueCount: np.queueSongs.count
+        )
     }
 }
 

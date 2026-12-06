@@ -44,6 +44,35 @@ actor LyricsService {
     /// Identifies which task currently owns `inFlight[videoId]`, so a
     /// cancelled lookup can't remove the replacement started by `refresh`.
     private var inFlightToken: [String: UUID] = [:]
+    private var cachedQueries: [String: QueryKey] = [:]
+    private var recentMisses: [String: Miss] = [:]
+    private var inFlightQueries: [String: QueryKey] = [:]
+    private static let missTTL: TimeInterval = 5 * 60
+
+    private struct Miss {
+        let at: Date
+        let query: QueryKey
+        let providers: [String]
+
+        func matches(_ query: QueryKey, providers: [String]) -> Bool {
+            self.query == query && self.providers == providers
+                && Date().timeIntervalSince(at) < LyricsService.missTTL
+        }
+    }
+
+    private struct QueryKey: Equatable, Sendable {
+        let title: String
+        let artist: String
+        let album: String?
+        let duration: Int?
+
+        init(_ query: LyricsQuery) {
+            title = query.title
+            artist = query.artist
+            album = query.album
+            duration = query.durationSeconds
+        }
+    }
 
     private init() {}
 
@@ -75,6 +104,16 @@ actor LyricsService {
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
+        let queryKey = QueryKey(query)
+        let providers = await LyricsManager.shared.enabledProviderIDs()
+        if let miss = recentMisses[videoId], miss.matches(queryKey, providers: providers) {
+            await updateAvailability(videoId: videoId, available: false)
+            throw LyricsError.notFound
+        }
+        // Another caller may have started the lookup during the awaits above.
+        if let flight = inFlight[videoId] {
+            return try await flight.value.lines
+        }
         let flight = Task<FetchResult, Error> {
             let (lines, providerName) = try await LyricsManager.shared.fetchLyricsReturningProvider(query: query)
             return FetchResult(lines: lines, providerName: providerName)
@@ -82,27 +121,35 @@ actor LyricsService {
         let token = UUID()
         inFlight[videoId] = flight
         inFlightToken[videoId] = token
+        inFlightQueries[videoId] = queryKey
         do {
             let result = try await flight.value
             if inFlightToken[videoId] == token {
                 inFlight.removeValue(forKey: videoId)
                 inFlightToken.removeValue(forKey: videoId)
+                inFlightQueries.removeValue(forKey: videoId)
             }
             // Only cache successful lookups — empty results should be retried later
             // since lyrics can be matched/published after playback starts.
             if !result.lines.isEmpty {
                 cache[videoId] = result.lines
+                cachedQueries[videoId] = queryKey
+                recentMisses.removeValue(forKey: videoId)
                 if let provider = result.providerName {
                     providerNames[videoId] = provider
                 }
+            } else {
+                recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
             }
             await updateAvailability(videoId: videoId, available: !result.lines.isEmpty, providerName: result.providerName)
             // Lyrics may finish after LyricsView's initial task. Notify the
             // view once for this network result; cached reads do not notify,
-            // so this cannot create a reload loop.
+            // so this cannot create a reload loop. Only the per-video
+            // notification is sent: bumping the global `refreshToken` too made
+            // every open lyrics view reload twice, including for preloads of
+            // other tracks (`refreshToken` stays for manual edits/refetch).
             if !result.lines.isEmpty {
                 await MainActor.run {
-                    LyricsState.shared.refreshToken += 1
                     NotificationCenter.default.post(
                         name: .tropLyricsDidUpdate,
                         object: videoId
@@ -114,8 +161,14 @@ actor LyricsService {
             if inFlightToken[videoId] == token {
                 inFlight.removeValue(forKey: videoId)
                 inFlightToken.removeValue(forKey: videoId)
+                inFlightQueries.removeValue(forKey: videoId)
             }
             if !(error is CancellationError) {
+                // Only a search every provider answered; `.unavailable`
+                // (offline, timeout) retries on the next lookup.
+                if case LyricsError.notFound = error {
+                    recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
+                }
                 await updateAvailability(videoId: videoId, available: false)
             }
             throw error
@@ -172,6 +225,7 @@ actor LyricsService {
     /// result (explicit user intent), like Metrolist's refetchLyrics.
     func refetch(videoId: String) async {
         cache.removeValue(forKey: videoId)
+        recentMisses.removeValue(forKey: videoId)
         func signalReload() {
             Task { await MainActor.run { LyricsState.shared.refreshToken += 1 } }
         }
@@ -215,6 +269,18 @@ actor LyricsService {
     /// and duration metadata. A first lookup may have started from stale queue
     /// metadata before the player response arrived.
     func refresh(videoId: String) async {
+        // Skip the refetch when the authoritative metadata matches what the
+        // cached result (or recent miss) was looked up with. Previously every
+        // network-resolved play dropped the cache and re-ran the providers,
+        // throwing away the lyrics preloaded for that very track.
+        if let query = await resolveQuery(videoId: videoId) {
+            let key = QueryKey(query)
+            if cache[videoId] != nil, cachedQueries[videoId] == key { return }
+            if inFlight[videoId] != nil, inFlightQueries[videoId] == key { return }
+            let providers = await LyricsManager.shared.enabledProviderIDs()
+            if let miss = recentMisses[videoId], miss.matches(key, providers: providers) { return }
+        }
+        recentMisses.removeValue(forKey: videoId)
         inFlight[videoId]?.cancel()
         inFlight.removeValue(forKey: videoId)
         inFlightToken.removeValue(forKey: videoId)

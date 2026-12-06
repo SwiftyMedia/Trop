@@ -12,7 +12,24 @@ struct PaxsenixProvider: LyricsProvider {
     let name = "Paxsenix"
 
     func fetch(query: LyricsQuery) async throws -> [LyricLine] {
-        let token = try await appleMusicToken()
+        let cached = try await AppleMusicTokenCache.shared.token { try await appleMusicToken() }
+        let json: [String: Any]
+        do {
+            json = try await search(query: query, token: cached.value)
+        } catch is TokenRejected where cached.fromCache {
+            await AppleMusicTokenCache.shared.invalidate(cached.value)
+            let fresh = try await AppleMusicTokenCache.shared.token { try await appleMusicToken() }
+            json = try await search(query: query, token: fresh.value)
+        }
+        guard let results = json["results"] as? [String: Any],
+              let songs = results["songs"] as? [String: Any],
+              let data = songs["data"] as? [[String: Any]],
+              let resources = json["resources"] as? [String: Any],
+              let resourceSongs = resources["songs"] as? [String: Any] else { throw LyricsError.notFound }
+        return try await lyrics(query: query, data: data, resourceSongs: resourceSongs)
+    }
+
+    private func search(query: LyricsQuery, token: String) async throws -> [String: Any] {
         guard var components = URLComponents(string: "https://amp-api.music.apple.com/v1/catalog/us/search") else { throw LyricsError.invalidURL }
         components.queryItems = [
             URLQueryItem(name: "term", value: "\(query.title) \(query.artist)"),
@@ -29,13 +46,20 @@ struct PaxsenixProvider: LyricsProvider {
         request.setValue("https://music.apple.com", forHTTPHeaderField: "Origin")
         request.setValue("https://music.apple.com/", forHTTPHeaderField: "Referer")
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
-        let json = try await LyricsHTTP.getJSON(request)
-        guard let results = json["results"] as? [String: Any],
-              let songs = results["songs"] as? [String: Any],
-              let data = songs["data"] as? [[String: Any]],
-              let resources = json["resources"] as? [String: Any],
-              let resourceSongs = resources["songs"] as? [String: Any] else { throw LyricsError.notFound }
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status == 401 || status == 403 { throw TokenRejected() }
+        guard status == 200 else { throw LyricsError.notFound }
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw LyricsError.decodingFailed
+        }
+        return json
+    }
 
+    /// The catalog search refused the developer token
+    private struct TokenRejected: Error {}
+
+    private func lyrics(query: LyricsQuery, data: [[String: Any]], resourceSongs: [String: Any]) async throws -> [LyricLine] {
         for item in data {
             guard let id = item["id"] as? String,
                   let detail = resourceSongs[id] as? [String: Any],
@@ -138,6 +162,37 @@ struct PaxsenixProvider: LyricsProvider {
             options: .regularExpression
         ) else { throw LyricsError.notFound }
         return String(js[token])
+    }
+}
+
+private actor AppleMusicTokenCache {
+    static let shared = AppleMusicTokenCache()
+    private static let ttl: TimeInterval = 6 * 60 * 60
+
+    private var value: String?
+    private var fetchedAt: Date?
+    private var pending: Task<String, Error>?
+
+    func token(fetch: @escaping @Sendable () async throws -> String) async throws -> (value: String, fromCache: Bool) {
+        if let value, let fetchedAt, Date().timeIntervalSince(fetchedAt) < Self.ttl {
+            return (value, true)
+        }
+        if let pending {
+            return (try await pending.value, false)
+        }
+        let task = Task { try await fetch() }
+        pending = task
+        defer { pending = nil }
+        let fresh = try await task.value
+        value = fresh
+        fetchedAt = Date()
+        return (fresh, false)
+    }
+
+    func invalidate(_ stale: String) {
+        guard value == stale else { return }
+        value = nil
+        fetchedAt = nil
     }
 }
 

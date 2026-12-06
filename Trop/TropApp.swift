@@ -25,20 +25,23 @@ struct TropApp: App {
     /// Re-applies mpv playback settings whenever the user changes the
     /// equalizer or the audio filters from any screen.
     private func observePlaybackSettings() {
-        func register() {
-            withObservationTracking {
-                let settings = SettingsStore.shared
-                _ = settings.equalizerEnabled
-                _ = settings.equalizerGains
-                _ = settings.audioNormalization
-                _ = settings.gaplessPlayback
-            } onChange: {
-                Task { @MainActor in
-                    PlayerController.shared.applyPlaybackSettings()
-                }
+        Self.registerPlaybackSettingsObserver()
+    }
+
+    @MainActor
+    private static func registerPlaybackSettingsObserver() {
+        withObservationTracking {
+            let settings = SettingsStore.shared
+            _ = settings.equalizerEnabled
+            _ = settings.equalizerGains
+            _ = settings.audioNormalization
+            _ = settings.gaplessPlayback
+        } onChange: {
+            Task { @MainActor in
+                PlayerController.shared.applyPlaybackSettings()
+                registerPlaybackSettingsObserver()
             }
         }
-        register()
     }
 
     var body: some Scene {

@@ -306,7 +306,9 @@ struct ArtistDetailView: View {
             .miniPlayerTracksScroll()
             .onScrollGeometryChange(
                 for: CGFloat.self,
-                of: { $0.contentOffset.y },
+                of: {
+                    min(max($0.contentOffset.y, Self.barFadeStart), Self.barFadeStart + Self.barFadeDistance).rounded()
+                },
                 action: { _, newOffset in
                     scrollOffset = newOffset
                 }

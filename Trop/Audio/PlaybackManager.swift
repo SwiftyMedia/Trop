@@ -13,6 +13,8 @@ actor PlaybackManager {
     static let shared = PlaybackManager()
 
     private var inflightResolutions: [String: Task<PlaybackResult, Error>] = [:]
+    /// `resolveAndPlay` calls in flight, kept apart so a plain resolve never counts as a play
+    private var inflightPlays: [String: Task<PlaybackResult, Error>] = [:]
 
     private func resolutionKey(videoId: String, forDownload: Bool) -> String {
         forDownload ? "\(videoId):download" : videoId
@@ -74,15 +76,21 @@ actor PlaybackManager {
             return cached
         }
 
-        if let existing = inflightResolutions[videoId] {
+        if let existing = inflightPlays[videoId] {
             return try await existing.value
         }
 
+        // A preload of this song may still be running (quick tap on Next); play its result
+        let pending = inflightResolutions[videoId]
         let task = Task { [self] in
-            try await resolveAndPlayFromNetwork(videoId: videoId)
+            if let pending, let result = try? await pending.value {
+                await playNetworkResult(result, videoId: videoId)
+                return result
+            }
+            return try await resolveAndPlayFromNetwork(videoId: videoId)
         }
-        inflightResolutions[videoId] = task
-        defer { clearInflight(key: videoId) }
+        inflightPlays[videoId] = task
+        defer { inflightPlays.removeValue(forKey: videoId) }
         return try await task.value
     }
 
@@ -91,6 +99,8 @@ actor PlaybackManager {
     private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
         var request = StreamResolveRequest.playback(videoId: videoId)
         request.options.audioQuality = SettingsStore.shared.audioQuality
+        // Skip the URL check for recently good clients; NowPlaying re-resolves a dead URL
+        request.policy.trustRecentlyValidatedClients = true
         let result = try await StreamFallback.resolveFirstValid(
             request,
             using: InnerTubeClient.tropShared,
@@ -231,6 +241,9 @@ actor PlaybackManager {
         if let existing = inflightResolutions[key] {
             return try await existing.value
         }
+        if !forDownload, let playing = inflightPlays[videoId] {
+            return try await playing.value
+        }
 
         let task = Task { [self] in
             try await resolveFromNetwork(videoId: videoId, preferredFormat: preferredFormat, forDownload: forDownload)
@@ -242,6 +255,7 @@ actor PlaybackManager {
 
     private func resolveFromNetwork(videoId: String, preferredFormat: Format?, forDownload: Bool) async throws -> PlaybackResult {
         var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        request.policy.trustRecentlyValidatedClients = !forDownload
         request.options.preferredFormat = preferredFormat
         request.options.audioQuality = SettingsStore.shared.audioQuality
         request.options.downloadQuality = SettingsStore.shared.downloadQuality

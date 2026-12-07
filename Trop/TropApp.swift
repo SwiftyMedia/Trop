@@ -16,10 +16,19 @@ struct TropApp: App {
         configureNuke()
         ensureDirectories()
         Log.wireSwiftyTube()
+        // Keep looked-up song lengths across launches
+        if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            DurationCache.persist(to: caches.appendingPathComponent("SwiftyTube/durations.json"))
+        }
         PlayerController.registerRemoteControlSupport()
         observePlaybackSettings()
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
         Task { @MainActor in DiscordIntegration.shared.start() }
+        // Warm up the PoToken WebView early so the first song doesn't wait on it
+        Task(priority: .utility) {
+            try? await Task.sleep(for: .seconds(1))
+            PoTokenGenerator.shared.prewarm()
+        }
     }
 
     /// Re-applies mpv playback settings whenever the user changes the

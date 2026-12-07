@@ -38,12 +38,21 @@
       }
     },
     {
+      "identity" : "swiftyjs",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SwiftyMedia/SwiftyJS.git",
+      "state" : {
+        "revision" : "ede8477df19d2a903ce02ec21680229bf0e00f41",
+        "version" : "0.0.1"
+      }
+    },
+    {
       "identity" : "swiftytube",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/SwiftyMedia/SwiftyTube.git",
       "state" : {
-        "revision" : "15bc8fc5b312422d4527918d2bc29f1ab4d51b88",
-        "version" : "0.1.2"
+        "revision" : "29f72c80142cb30645b8c345d6a8e2c4773ce2d4",
+        "version" : "0.1.3"
       }
     }
   ],

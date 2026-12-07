@@ -697,7 +697,9 @@ extension PlayerController {
         let reason = endFile.reason
         let isEof = reason == MPV_END_FILE_REASON_EOF
         let isError = reason == MPV_END_FILE_REASON_ERROR
-        let stoppedVideoId = self.currentVideoId
+        // A file that fails to open ends before FILE_LOADED, so the error is the pending song's
+        let failedToOpenId = isError ? self.pendingVideoId : nil
+        let stoppedVideoId = failedToOpenId ?? self.currentVideoId
         Task { @MainActor [weak self] in
             guard let self else { return }
             let videoId = stoppedVideoId
@@ -712,6 +714,7 @@ extension PlayerController {
                 NowPlaying.shared.stopped(videoId: videoId, isEof: true)
             } else if isError {
                 self.currentVideoId = nil
+                if let failedToOpenId, self.pendingVideoId == failedToOpenId { self.pendingVideoId = nil }
                 self.playState.send(.stopped)
                 NowPlaying.shared.stopped(videoId: videoId, isEof: false)
             } else {

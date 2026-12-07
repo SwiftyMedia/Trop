@@ -457,7 +457,7 @@ final class NowPlaying {
         }
     }
 
-    /// A stream that died mid-play (not EOF, not a manual skip): drop the
+    /// A stream that failed to open or died mid-play (not EOF, not a manual skip): drop the
     /// possibly-expired cached URL and re-resolve once. Repeated failures for
     /// the same video are only retried after a cooldown to avoid a loop.
     private func recoverFromPlaybackFailure(videoId: String?) {
@@ -472,10 +472,11 @@ final class NowPlaying {
         }
         lastFailureAt[videoId] = Date()
         isPlaying = false
-        Log.nowPlaying.notice("Stream failed mid-play, re-resolving \(videoId)")
+        Log.nowPlaying.notice("Stream failed to open or mid-play, re-resolving \(videoId)")
         Task {
             await PlayerConfigStore.shared.notifyStreamRejection()
-            await StreamCache.shared.remove(videoId: videoId)
+            // Also stops trusting the client that gave the dead URL
+            await StreamFallback.streamFailed(videoId: videoId, using: InnerTubeClient.tropShared)
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
                 // Success – allow future retries for this video

@@ -93,6 +93,57 @@ actor EpisodePlaybackStore {
             try? await DatabaseService.shared.save(entity)
         }
         clearPosition(videoId: videoId)
+        await Self.announcePlayedChange(videoId: videoId)
+    }
+
+    /// Manually marks an episode (un)played, clearing its saved position; creates its row if it was never synced
+    func setPlayed(_ played: Bool, episode song: SongItem) async {
+        let videoId = song.videoId
+        do {
+            var entity = try await DatabaseService.shared.fetchOne(EpisodeEntity.self, key: videoId)
+                ?? EpisodeEntity(
+                    id: videoId,
+                    title: song.title,
+                    duration: song.duration,
+                    thumbnailUrl: song.thumbnailUrl,
+                    podcastId: nil,
+                    podcastName: song.artists.first?.name
+                )
+            entity.isPlayed = played
+            try await DatabaseService.shared.save(entity)
+        } catch {
+            Log.podcastDetail.error("Saving played state failed for \(videoId): \(error)")
+        }
+        clearPosition(videoId: videoId)
+        await Self.announcePlayedChange(videoId: videoId)
+    }
+
+    func isPlayed(videoId: String) async -> Bool {
+        await storedEpisode(videoId)?.isPlayed ?? false
+    }
+
+    /// True when the stored episode list (filled by podcast pages and the new-episode check) knows this id
+    func isKnownEpisode(videoId: String) async -> Bool {
+        await storedEpisode(videoId) != nil
+    }
+
+    /// The stored played flag, or nil when the episode list doesn't know this id
+    func playedState(videoId: String) async -> Bool? {
+        await storedEpisode(videoId)?.isPlayed
+    }
+
+    private func storedEpisode(_ videoId: String) async -> EpisodeEntity? {
+        do {
+            return try await DatabaseService.shared.fetchOne(EpisodeEntity.self, key: videoId)
+        } catch {
+            Log.podcastDetail.error("Episode lookup failed for \(videoId): \(error)")
+            return nil
+        }
+    }
+
+    @MainActor
+    private static func announcePlayedChange(videoId: String) {
+        NotificationCenter.default.post(name: .episodePlayedStateDidChange, object: videoId)
     }
 
     func syncKnownEpisodes(_ episodes: [EpisodeItem], podcastId: String?, podcastName: String?) async -> [EpisodeItem] {

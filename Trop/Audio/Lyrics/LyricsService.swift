@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GRDB
 
 extension Notification.Name {
     static let tropLyricsDidUpdate = Notification.Name("TropLyricsDidUpdate")
@@ -47,7 +48,11 @@ actor LyricsService {
     private var cachedQueries: [String: QueryKey] = [:]
     private var recentMisses: [String: Miss] = [:]
     private var inFlightQueries: [String: QueryKey] = [:]
+    /// Songs looked up outside the queue, such as downloads prefetching offline lyrics
+    private var queryHints: [String: SongItem] = [:]
     private static let missTTL: TimeInterval = 5 * 60
+    /// Lifetime of stored lyrics for songs that aren't downloaded
+    private static let storedTTL: TimeInterval = 180 * 24 * 60 * 60
 
     private struct Miss {
         let at: Date
@@ -72,6 +77,20 @@ actor LyricsService {
             album = query.album
             duration = query.durationSeconds
         }
+
+        init?(stored: LyricsCacheEntity) {
+            guard let title = stored.queryTitle, let artist = stored.queryArtist else { return nil }
+            self.title = title
+            self.artist = artist
+            album = stored.queryAlbum
+            duration = stored.queryDuration
+        }
+    }
+
+    private struct StoredLyrics: Sendable {
+        let lines: [LyricLine]
+        let providerName: String?
+        let query: QueryKey?
     }
 
     private init() {}
@@ -85,6 +104,11 @@ actor LyricsService {
     }
 
     func fetchLyrics(videoId: String) async throws -> [LyricLine] {
+        try await fetchLyrics(videoId: videoId, skipStored: false)
+    }
+
+    /// `skipStored` re-asks providers despite stored lyrics (a refresh with better metadata), keeping them as the fallback
+    private func fetchLyrics(videoId: String, skipStored: Bool) async throws -> [LyricLine] {
         if let custom = customEntry(for: videoId) {
             await updateAvailability(videoId: videoId, available: true, providerName: custom.providerName)
             return custom.lines
@@ -100,13 +124,19 @@ actor LyricsService {
         if let flight = inFlight[videoId] {
             return try await flight.value.lines
         }
+        if !skipStored, let stored = await adoptStored(videoId: videoId) {
+            return stored
+        }
+        // From here stored lyrics are only a fallback, after `skipStored` passed them over
         guard let query = await resolveQuery(videoId: videoId) else {
+            if skipStored, let stored = await adoptStored(videoId: videoId) { return stored }
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
         let queryKey = QueryKey(query)
         let providers = await LyricsManager.shared.enabledProviderIDs()
         if let miss = recentMisses[videoId], miss.matches(queryKey, providers: providers) {
+            if skipStored, let stored = await adoptStored(videoId: videoId) { return stored }
             await updateAvailability(videoId: videoId, available: false)
             throw LyricsError.notFound
         }
@@ -138,8 +168,10 @@ actor LyricsService {
                 if let provider = result.providerName {
                     providerNames[videoId] = provider
                 }
+                await persist(videoId: videoId, lines: result.lines, providerName: result.providerName, query: queryKey)
             } else {
                 recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
+                if skipStored, let stored = await adoptStored(videoId: videoId) { return stored }
             }
             await updateAvailability(videoId: videoId, available: !result.lines.isEmpty, providerName: result.providerName)
             // Lyrics may finish after LyricsView's initial task. Notify the
@@ -169,6 +201,7 @@ actor LyricsService {
                 if case LyricsError.notFound = error {
                     recentMisses[videoId] = Miss(at: Date(), query: queryKey, providers: providers)
                 }
+                if skipStored, let stored = await adoptStored(videoId: videoId) { return stored }
                 await updateAvailability(videoId: videoId, available: false)
             }
             throw error
@@ -276,6 +309,10 @@ actor LyricsService {
         if let query = await resolveQuery(videoId: videoId) {
             let key = QueryKey(query)
             if cache[videoId] != nil, cachedQueries[videoId] == key { return }
+            if cache[videoId] == nil, let stored = await loadStored(videoId: videoId), stored.query == key {
+                await adopt(stored, videoId: videoId)
+                return
+            }
             if inFlight[videoId] != nil, inFlightQueries[videoId] == key { return }
             let providers = await LyricsManager.shared.enabledProviderIDs()
             if let miss = recentMisses[videoId], miss.matches(key, providers: providers) { return }
@@ -286,7 +323,100 @@ actor LyricsService {
         inFlightToken.removeValue(forKey: videoId)
         cache.removeValue(forKey: videoId)
         providerNames.removeValue(forKey: videoId)
-        _ = try? await fetchLyrics(videoId: videoId)
+        _ = try? await fetchLyrics(videoId: videoId, skipStored: true)
+    }
+
+    // MARK: - Offline storage
+
+    /// Stores lyrics for a downloaded song so they show offline; `song` supplies metadata as it's usually not queued
+    func prefetchForOffline(song: SongItem) async {
+        let videoId = song.videoId
+        if customEntry(for: videoId) != nil { return }
+        if let lines = cache[videoId] {
+            if await loadStored(videoId: videoId) == nil {
+                await persist(
+                    videoId: videoId,
+                    lines: lines,
+                    providerName: providerNames[videoId],
+                    query: cachedQueries[videoId]
+                )
+            }
+            return
+        }
+        if await loadStored(videoId: videoId) != nil { return }
+        queryHints[videoId] = song
+        defer { queryHints.removeValue(forKey: videoId) }
+        do {
+            _ = try await fetchLyrics(videoId: videoId, skipStored: true)
+        } catch {
+            Log.lyrics.debug("Offline lyrics prefetch found nothing for \(videoId): \(error)")
+        }
+    }
+
+    /// Drops stored lyrics older than `storedTTL` unless the song is downloaded
+    func pruneStored() async {
+        let cutoff = Date().addingTimeInterval(-Self.storedTTL)
+        do {
+            try await DatabaseService.shared.write { db in
+                try db.execute(
+                    sql: """
+                        DELETE FROM lyrics_cache
+                        WHERE fetched_at < ?
+                        AND video_id NOT IN (SELECT id FROM downloaded_track)
+                        """,
+                    arguments: [cutoff]
+                )
+            }
+        } catch {
+            Log.lyrics.error("Pruning stored lyrics failed: \(error)")
+        }
+    }
+
+    private func loadStored(videoId: String) async -> StoredLyrics? {
+        let entity: LyricsCacheEntity?
+        do {
+            entity = try await DatabaseService.shared.fetchOne(LyricsCacheEntity.self, key: videoId)
+        } catch {
+            Log.lyrics.error("Reading stored lyrics failed for \(videoId): \(error)")
+            return nil
+        }
+        guard let entity else { return nil }
+        let lines = LyricsParsing.parseStoredText(entity.lyrics)
+        guard !lines.isEmpty else { return nil }
+        return StoredLyrics(lines: lines, providerName: entity.provider, query: QueryKey(stored: entity))
+    }
+
+    /// Serves stored lyrics as if just fetched
+    private func adoptStored(videoId: String) async -> [LyricLine]? {
+        guard let stored = await loadStored(videoId: videoId) else { return nil }
+        await adopt(stored, videoId: videoId)
+        return stored.lines
+    }
+
+    private func adopt(_ stored: StoredLyrics, videoId: String) async {
+        cache[videoId] = stored.lines
+        if let query = stored.query { cachedQueries[videoId] = query }
+        if let provider = stored.providerName { providerNames[videoId] = provider }
+        recentMisses.removeValue(forKey: videoId)
+        await updateAvailability(videoId: videoId, available: true, providerName: stored.providerName)
+    }
+
+    private func persist(videoId: String, lines: [LyricLine], providerName: String?, query: QueryKey?) async {
+        let entity = LyricsCacheEntity(
+            videoId: videoId,
+            lyrics: LyricsParsing.serializeLines(lines),
+            provider: providerName,
+            queryTitle: query?.title,
+            queryArtist: query?.artist,
+            queryAlbum: query?.album,
+            queryDuration: query?.duration,
+            fetchedAt: Date()
+        )
+        do {
+            try await DatabaseService.shared.insertOrReplace(entity)
+        } catch {
+            Log.lyrics.error("Storing lyrics failed for \(videoId): \(error)")
+        }
     }
 
     private func updateAvailability(videoId: String, available: Bool, providerName: String? = nil) async {
@@ -329,7 +459,7 @@ actor LyricsService {
             artist = npArtist
             album = npAlbum
             duration = npDuration
-        } else if let song = queue.first(where: { $0.videoId == videoId }) {
+        } else if let song = queryHints[videoId] ?? queue.first(where: { $0.videoId == videoId }) {
             title = song.title
             artist = song.artists.map(\.name).joined(separator: ", ")
             album = song.album?.isEmpty == false ? song.album : nil

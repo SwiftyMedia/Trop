@@ -33,6 +33,21 @@ struct PlayerSettingsView: View {
             }
 
             Section {
+                CrossfadeSliderRow(seconds: $settings.crossfadeSeconds)
+                if settings.crossfadeSeconds > 0 {
+                    SettingsToggleRow(
+                        "Keep Albums Gapless",
+                        icon: "square.stack",
+                        isOn: $settings.crossfadeKeepAlbumsGapless
+                    )
+                }
+            } header: {
+                Text("Crossfade")
+            } footer: {
+                Text("Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album.")
+            }
+
+            Section {
                 SettingsToggleRow("Autoplay Similar", icon: "infinity", isOn: $settings.autoplaySimilar)
                 SettingsToggleRow("Persist Queue", icon: "clock.arrow.circlepath", isOn: $settings.persistQueue)
             } header: {
@@ -52,5 +67,37 @@ struct PlayerSettingsView: View {
         .navigationTitle("Player")
         .navigationBarTitleDisplayMode(.inline)
         .miniPlayerTracksScroll()
+    }
+}
+
+/// Crossfade length, 0 (off) to 12 seconds
+private struct CrossfadeSliderRow: View {
+    @Binding var seconds: Double
+
+    private var valueText: String {
+        seconds < 1
+            ? String(localized: "Off")
+            : String(format: String(localized: "%lld s"), Int(seconds))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Label("Crossfade", systemImage: "wave.3.right")
+                Spacer()
+                Text(valueText)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: $seconds, in: 0...12, step: 1) {
+                Text("Crossfade")
+            } minimumValueLabel: {
+                Text("0")
+            } maximumValueLabel: {
+                Text("12")
+            }
+            .accessibilityValue(valueText)
+        }
+        .padding(.vertical, 4)
     }
 }

@@ -375,6 +375,12 @@ extension DownloadManager {
             }
             Log.downloadManager.debug("FFMPEG \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - ffmpegStart))s")
 
+            // Search songs lack a duration, so read it from the file, before the cancel check so a delete mid-read still wins
+            var finished = song
+            if finished.duration <= 0 {
+                finished.duration = await audioDuration(at: fileURL)
+            }
+
             if cancelledDownloadIds.contains(videoId) {
                 cancelledDownloadIds.remove(videoId)
                 lastReportedProgress.removeValue(forKey: videoId)
@@ -387,7 +393,7 @@ extension DownloadManager {
                 id: videoId,
                 title: song.title,
                 artist: artist,
-                duration: song.duration,
+                duration: finished.duration,
                 thumbnailUrl: song.thumbnailUrl,
                 localPath: storedPath(for: fileURL),
                 downloadedAt: Date()
@@ -396,6 +402,8 @@ extension DownloadManager {
 
             downloads[videoId] = .completed
             lastReportedProgress.removeValue(forKey: videoId)
+            // Keep lyrics with the file for offline use; the real duration lets providers check the length
+            Task(priority: .utility) { await LyricsService.shared.prefetchForOffline(song: finished) }
             let totalElapsed = CFAbsoluteTimeGetCurrent() - downloadStart
             Log.downloadManager.debug("DONE \(String(format: "%.1f", totalElapsed))s total: \(artist) - \(song.title)")
         } catch is CancellationError {
@@ -466,6 +474,17 @@ extension DownloadManager {
         guard !audioTracks.isEmpty else {
             Log.downloadManager.error("Downloaded file has no audio track — rejecting as invalid stream")
             throw DownloadError.invalidStreamURL
+        }
+    }
+
+    /// A finished file's length in whole seconds, or 0 if it can't be read
+    private func audioDuration(at url: URL) async -> Int {
+        do {
+            let seconds = try await AVURLAsset(url: url).load(.duration).seconds
+            return seconds.isFinite ? Int(seconds.rounded()) : 0
+        } catch {
+            Log.downloadManager.error("Reading the duration of \(url.lastPathComponent) failed: \(error.localizedDescription)")
+            return 0
         }
     }
 

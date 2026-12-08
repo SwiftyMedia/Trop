@@ -10,6 +10,12 @@ struct DownloadsView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
+    @State private var isSelecting = false
+    @State private var selection: Set<String> = []
+
+    private var selectedSongs: [SongItem] {
+        songs.filter { selection.contains($0.videoId) }
+    }
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
     private var songs: [SongItem] { tracks.map { SongItem(entity: $0) } }
@@ -29,7 +35,7 @@ struct DownloadsView: View {
             }
         }
         .background(Color(.systemGroupedBackground))
-        .navigationTitle("Downloads")
+        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text("Downloads"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await downloadManager.reload() }
         .task {
@@ -37,7 +43,44 @@ struct DownloadsView: View {
                 await downloadManager.reload()
             }
         }
+        .toolbar {
+            if isSelecting {
+                SelectionTopBarItems(selection: $selection, selectableIDs: tracks.map(\.id), onDone: endSelecting)
+            }
+        }
+        .songSelectionToolbar(
+            isSelecting: isSelecting,
+            songs: selectedSongs,
+            removeTitle: "Delete Downloads",
+            onRemove: deleteSelected,
+            onFinish: endSelecting
+        )
         .detailRouteSheet(item: $pendingRoute)
+    }
+
+    private func startSelecting() {
+        guard !tracks.isEmpty else { return }
+        withAnimation(SelectionAnimation.swap) {
+            selection = []
+            isSelecting = true
+        }
+    }
+
+    private func endSelecting() {
+        withAnimation(SelectionAnimation.swap) {
+            isSelecting = false
+            selection = []
+        }
+    }
+
+    private func deleteSelected() {
+        let ids = selection
+        endSelecting()
+        Task {
+            for id in ids {
+                await downloadManager.delete(videoId: id)
+            }
+        }
     }
 
     private var emptyView: some View {
@@ -77,6 +120,12 @@ struct DownloadsView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .miniPlayerTracksScroll()
+        .twoFingerSelection(
+            order: tracks.map(\.id),
+            selection: $selection,
+            isSelecting: isSelecting,
+            onBegin: startSelecting
+        )
     }
 
     private var header: some View {
@@ -115,13 +164,23 @@ struct DownloadsView: View {
         let lastIndex = songs.count - 1
         return VStack(spacing: 0) {
             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
-                SongRowView(
-                    song: song,
-                    artSize: 48,
-                    artRadius: 8,
-                    onTap: { playSong(song) },
-                    onNavigate: { pendingRoute = $0 }
-                )
+                if isSelecting {
+                    SelectableRow(
+                        isSelected: selection.contains(song.videoId),
+                        onToggle: { selection.toggle(song.videoId) },
+                        content: { SongRowView(song: song, artSize: 48, artRadius: 8, onTap: {}) }
+                    )
+                    .selectionRowFrame(song.videoId)
+                } else {
+                    SongRowView(
+                        song: song,
+                        artSize: 48,
+                        artRadius: 8,
+                        onTap: { playSong(song) },
+                        onNavigate: { pendingRoute = $0 }
+                    )
+                    .selectionRowFrame(song.videoId)
+                }
 
                 if index < lastIndex {
                     Divider()

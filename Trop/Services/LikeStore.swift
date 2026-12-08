@@ -32,6 +32,18 @@ class LikeStore: ObservableObject {
         liked = dict
     }
 
+    /// Dislikes the song on YouTube to steer its recommendations, unliking it first as the two can't coexist
+    func dislike(song: SongItem) async throws {
+        let videoId = song.videoId
+        if isLiked(videoId: videoId) {
+            try await SyncBridge.mutations.unlikeSong(videoId: videoId)
+            var updated = liked
+            updated[videoId] = false
+            liked = updated
+        }
+        _ = try await InnerTubeClient.tropShared.dislike(videoId: videoId)
+    }
+
     func toggle(song: SongItem) async {
         let videoId = song.videoId
         let target = !isLiked(videoId: videoId)

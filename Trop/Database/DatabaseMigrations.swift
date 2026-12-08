@@ -257,4 +257,66 @@ enum DatabaseMigrations {
             }
         }
     }
+
+    static let v9: (Database) throws -> Void = logged("v9") { db in
+        // Offline lyrics; the query columns let a later refresh with the same metadata keep the stored result
+        try db.create(table: "lyrics_cache", ifNotExists: true) { t in
+            t.column("video_id", .text).primaryKey()
+            t.column("lyrics", .text).notNull()
+            t.column("provider", .text)
+            t.column("query_title", .text)
+            t.column("query_artist", .text)
+            t.column("query_album", .text)
+            t.column("query_duration", .integer)
+            t.column("fetched_at", .datetime).notNull()
+        }
+        // Local "never play" lists, filtered out of radio, autoplay and Home
+        try db.create(table: "blocked_song", ifNotExists: true) { t in
+            t.column("video_id", .text).primaryKey()
+            t.column("title", .text).notNull()
+            t.column("artist", .text)
+            t.column("blocked_at", .datetime).notNull()
+        }
+        try db.create(table: "blocked_artist", ifNotExists: true) { t in
+            // Lowercased display name, as most rows carry no artist id
+            t.column("name_key", .text).primaryKey()
+            t.column("name", .text).notNull()
+            t.column("artist_id", .text)
+            t.column("blocked_at", .datetime).notNull()
+        }
+        // Device-only library organisation, kept apart from `playlist` since the library sync rewrites it
+        try db.create(table: "playlist_folder", ifNotExists: true) { t in
+            t.column("id", .text).primaryKey()
+            t.column("name", .text).notNull()
+            t.column("created_at", .datetime).notNull()
+        }
+        try db.create(table: "playlist_local_meta", ifNotExists: true) { t in
+            t.column("playlist_id", .text).primaryKey()
+            t.column("folder_id", .text).references("playlist_folder", onDelete: .setNull)
+            t.column("is_hidden", .boolean).notNull().defaults(to: false)
+            t.column("cover_path", .text)
+        }
+    }
+
+    static let v10: (Database) throws -> Void = logged("v10") { db in
+        // The notification inbox behind the tab header's bell
+        try db.create(table: "notification_item", ifNotExists: true) { t in
+            t.column("id", .text).primaryKey()
+            t.column("kind", .text).notNull()
+            t.column("title", .text).notNull()
+            t.column("body", .text).notNull()
+            t.column("thumbnail_url", .text)
+            t.column("target_id", .text).notNull()
+            t.column("created_at", .datetime).notNull()
+            t.column("is_read", .boolean).notNull().defaults(to: false)
+        }
+        try db.create(index: "notification_item_on_created_at", on: "notification_item", columns: ["created_at"], ifNotExists: true)
+        // Releases already seen on followed artists' pages
+        try db.create(table: "known_release", ifNotExists: true) { t in
+            t.column("id", .text).primaryKey()
+            t.column("artist_id", .text).notNull().indexed()
+            t.column("title", .text).notNull()
+            t.column("first_seen_at", .datetime).notNull()
+        }
+    }
 }

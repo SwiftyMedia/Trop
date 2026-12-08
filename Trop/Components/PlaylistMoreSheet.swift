@@ -14,6 +14,7 @@ struct PlaylistMoreSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var showEditAlert = false
     @State private var editedName = ""
+    @State private var showOrganize = false
 
     var body: some View {
         SheetChrome {
@@ -26,7 +27,17 @@ struct PlaylistMoreSheet: View {
                     editedName = playlist.title
                     showEditAlert = true
                 }
-                Divider()
+                MenuDivider()
+                if !playlist.playlistId.isEmpty {
+                    MenuRow(
+                        icon: "folder",
+                        title: "Organize",
+                        subtitle: "Cover, folder and visibility on this device"
+                    ) {
+                        showOrganize = true
+                    }
+                    MenuDivider()
+                }
                 MenuRow(
                     icon: "arrow.triangle.2.circlepath",
                     title: "Sync",
@@ -35,7 +46,7 @@ struct PlaylistMoreSheet: View {
                     onSync?()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "list.bullet",
                     title: "Add to Queue",
@@ -44,7 +55,7 @@ struct PlaylistMoreSheet: View {
                     addToQueue()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.down",
                     title: "Download",
@@ -53,7 +64,7 @@ struct PlaylistMoreSheet: View {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.up",
                     title: "Share",
@@ -62,7 +73,7 @@ struct PlaylistMoreSheet: View {
                     share()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "trash",
                     title: "Delete",
@@ -73,6 +84,9 @@ struct PlaylistMoreSheet: View {
                     dismiss()
                 }
             }
+        }
+        .sheet(isPresented: $showOrganize) {
+            PlaylistOrganizeSheet(playlistId: playlist.playlistId, playlistName: playlist.title)
         }
         .textPrompt(
             "Rename Playlist",

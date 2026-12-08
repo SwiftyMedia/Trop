@@ -166,6 +166,7 @@ enum SearchParser {
 
         let title = runsText(cardShelf["title"]) ?? "Unknown"
         let thumbnailUrl = InnerTubeJSON.musicThumbnailURL(cardShelf)
+        let isExplicit = InnerTubeBadges.isExplicit(cardShelf)
 
         if let watch = nav?["watchEndpoint"] as? [String: Any],
            let videoId = watch["videoId"] as? String {
@@ -176,7 +177,7 @@ enum SearchParser {
                 album: nil,
                 duration: 0,
                 thumbnailUrl: thumbnailUrl,
-                isExplicit: false,
+                isExplicit: isExplicit,
                 playlistId: watch["playlistId"] as? String
             ))
         }
@@ -197,7 +198,7 @@ enum SearchParser {
                 year: nil,
                 thumbnailUrl: thumbnailUrl,
                 playlistId: nil,
-                isExplicit: false
+                isExplicit: isExplicit
             ))
 
         case "MUSIC_PAGE_TYPE_ARTIST", "MUSIC_PAGE_TYPE_USER_CHANNEL":
@@ -249,7 +250,7 @@ enum SearchParser {
                     year: nil,
                     thumbnailUrl: thumbnailUrl,
                     playlistId: nil,
-                    isExplicit: false
+                    isExplicit: isExplicit
                 ))
             }
 

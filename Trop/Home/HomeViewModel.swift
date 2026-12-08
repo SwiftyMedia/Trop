@@ -37,7 +37,7 @@ final class HomeViewModel {
     private let cleanup = HomeViewModelCleanup()
 
     deinit {
-        if let observer = cleanup.notificationObserver {
+        for observer in cleanup.observers {
             NotificationCenter.default.removeObserver(observer)
         }
         cleanup.chipTask?.cancel()
@@ -45,16 +45,22 @@ final class HomeViewModel {
 
     init() {
         hideExplicit = SettingsStore.shared.hideExplicit
-        if let existing = cleanup.notificationObserver {
-            NotificationCenter.default.removeObserver(existing)
-        }
-        cleanup.notificationObserver = NotificationCenter.default.addObserver(
-            forName: .personalizationDataUpdated,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            self?.refreshLocalSections()
-        }
+        cleanup.observers = [
+            NotificationCenter.default.addObserver(
+                forName: .personalizationDataUpdated,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                self?.refreshLocalSections()
+            },
+            NotificationCenter.default.addObserver(
+                forName: .blockListDidChange,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.mergeSections() }
+            }
+        ]
     }
 
     private nonisolated func refreshLocalSections() {
@@ -104,11 +110,15 @@ final class HomeViewModel {
         Task { await load() }
     }
 
-    func refresh() async {
+    /// Reloads the feed; only a pull to refresh deals new Quick Picks, Daily Discover stays for the day
+    func refresh(reshufflingQuickPicks: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
         cachedLocalSections = []
         cachedPhase2Sections = []
+        if reshufflingQuickPicks {
+            await personalization.reshuffleQuickPicks()
+        }
         await load()
         isRefreshing = false
     }
@@ -128,7 +138,11 @@ final class HomeViewModel {
                 await loadPhase2Sections()
             }
         } else {
-            cachedPhase2Sections = []
+            // Daily Discover is built from local likes, so it outlives the account
+            cachedPhase2Sections.removeAll { section in
+                if case .dailyDiscover = section { return false }
+                return true
+            }
             mergeSections()
         }
     }
@@ -233,9 +247,8 @@ final class HomeViewModel {
         cachedLocalSections = local
     }
 
+    /// Daily Discover needs only local likes; the other builders return nothing when signed out
     private func loadPhase2Sections() async {
-        guard isLoggedIn else { return }
-
         async let ap: HomeSection = personalization.buildAccountPlaylists()
         async let dd: HomeSection = personalization.buildDailyDiscover()
         async let ct: HomeSection = personalization.buildFromTheCommunity()
@@ -347,51 +360,56 @@ final class HomeViewModel {
         }
 
         var byId: [String: HomeSection] = [:]
-        for section in filtered {
+        var firstSeen: [String: Int] = [:]
+        for (position, section) in filtered.enumerated() {
             if let existing = byId[section.id] {
-                if section.items.count > existing.items.count {
-                    byId[section.id] = section
-                }
+                if keepsExisting(existing, over: section) { continue }
+                byId[section.id] = section
             } else {
                 byId[section.id] = section
+                firstSeen[section.id] = position
             }
         }
 
+        // Ties keep feed order so equal-weight shelves don't shuffle between launches
         return byId.values.sorted { a, b in
-            sectionWeight(a) > sectionWeight(b)
+            let weightA = sectionWeight(a)
+            let weightB = sectionWeight(b)
+            if weightA != weightB { return weightA > weightB }
+            return firstSeen[a.id, default: 0] < firstSeen[b.id, default: 0]
+        }
+    }
+
+    /// Picks between a local shelf and the server's of the same kind: local Quick Picks win at two full columns
+    /// so the shelf doesn't swap sources when the feed arrives, otherwise the fuller shelf wins
+    private func keepsExisting(_ existing: HomeSection, over candidate: HomeSection) -> Bool {
+        if case .quickPicks = existing, existing.items.count >= 8 { return true }
+        return existing.items.count >= candidate.items.count
+    }
+
+    /// False for hidden explicit items and for songs, episodes and artist cards on the local block list
+    private func isShown(_ item: YTItem) -> Bool {
+        if hideExplicit && item.isExplicit { return false }
+        let blockList = BlockList.shared
+        guard !blockList.isEmpty else { return true }
+        switch item {
+        case .song(let s): return !blockList.isBlocked(s)
+        case .episode(let e): return !blockList.isBlocked(e.toSongItem())
+        case .artist(let a): return !blockList.isBlocked(artist: YTArtist(name: a.name, id: a.browseId))
+        default: return true
         }
     }
 
     private func applyFilters(_ section: HomeSection) -> HomeSection {
-        let filteredItems = section.items.filter { item in
-            if hideExplicit {
-                switch item {
-                case .song(let s) where s.isExplicit: return false
-                case .album(let a) where a.isExplicit: return false
-                default: break
-                }
-            }
-            return true
-        }
+        let filteredItems = section.items.filter(isShown)
 
         switch section {
         case .quickPicks: return .quickPicks(items: filteredItems)
         case .keepListening: return .keepListening(items: filteredItems)
         case .forgottenFavorites: return .forgottenFavorites(items: filteredItems)
-        case .homePageSection(let sectionData, let index):
-            let filteredSectionItems = sectionData.items.filter { item in
-                if hideExplicit {
-                    switch item {
-                    case .song(let s) where s.isExplicit: return false
-                    case .album(let a) where a.isExplicit: return false
-                    default: break
-                    }
-                }
-                return true
-            }
-            var newSection = sectionData
-            newSection.items = filteredSectionItems
-            return .homePageSection(newSection, index: index)
+        case .homePageSection(var sectionData, let index):
+            sectionData.items = filteredItems
+            return .homePageSection(sectionData, index: index)
         case .accountPlaylists: return .accountPlaylists(items: filteredItems)
         case .similarRecommendation(_, let t): return .similarRecommendation(items: filteredItems, title: t)
         case .dailyDiscover: return .dailyDiscover(items: filteredItems)
@@ -419,5 +437,5 @@ final class HomeViewModel {
 
 private final class HomeViewModelCleanup: @unchecked Sendable {
     var chipTask: Task<Void, Never>?
-    var notificationObserver: NSObjectProtocol?
+    var observers: [NSObjectProtocol] = []
 }

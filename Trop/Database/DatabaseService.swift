@@ -77,6 +77,8 @@ actor DatabaseService {
         migrator.registerMigration("v6", migrate: DatabaseMigrations.v6)
         migrator.registerMigration("v7", migrate: DatabaseMigrations.v7)
         migrator.registerMigration("v8", migrate: DatabaseMigrations.v8)
+        migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
+        migrator.registerMigration("v10", migrate: DatabaseMigrations.v10)
     }
 }
 
@@ -256,19 +258,18 @@ extension DatabaseService {
         }
     }
 
-    /// Forgotten favorites: liked songs not played in N days
+    /// Forgotten favorites: the most-played liked songs not played in N days; the cutoff binds as a `Date`
+    /// to match `event.timestamp`'s format, as an ISO 8601 string ("…T…Z") sorts wrongly against it
     func fetchForgottenFavorites(days: Int = 60, limit: Int = 15) async throws -> [SongEntity] {
         try await pool().read { db in
             let cutoff = Calendar.current.date(byAdding: .day, value: -days, to: Date()) ?? Date()
-            let df = ISO8601DateFormatter()
-            let cutoffStr = df.string(from: cutoff)
             return try SongEntity.fetchAll(db, sql: """
                 SELECT * FROM song
                 WHERE liked = 1
                 AND id NOT IN (SELECT DISTINCT song_id FROM event WHERE timestamp > ?)
-                ORDER BY total_play_time ASC
+                ORDER BY total_play_time DESC
                 LIMIT ?
-                """, arguments: [cutoffStr, limit])
+                """, arguments: [cutoff, limit])
         }
     }
 
@@ -283,14 +284,20 @@ extension DatabaseService {
         }
     }
 
-    /// Most played artists (from subscribed artists)
+    /// Subscribed artists by play time of their songs, then most recently subscribed
     func fetchArtists(limit: Int = 10) async throws -> [ArtistEntity] {
         try await pool().read { db in
-            try ArtistEntity
-                .filter(Column("bookmarked_at") != nil)
-                .order(Column("name").asc)
-                .limit(limit)
-                .fetchAll(db)
+            try ArtistEntity.fetchAll(db, sql: """
+                SELECT artist.* FROM artist
+                LEFT JOIN (
+                    SELECT artist_name, SUM(total_play_time) AS plays
+                    FROM song
+                    GROUP BY artist_name
+                ) AS played ON played.artist_name = artist.name
+                WHERE artist.bookmarked_at IS NOT NULL
+                ORDER BY COALESCE(played.plays, 0) DESC, artist.bookmarked_at DESC
+                LIMIT ?
+                """, arguments: [limit])
         }
     }
 

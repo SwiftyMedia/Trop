@@ -24,17 +24,11 @@ struct ReportCommentSheet: View {
         NavigationStack {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(Color(.systemGroupedBackground))
                 .navigationTitle(NSLocalizedString("Report comment", comment: "Report sheet title"))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                        }
-                        .accessibilityLabel("Close")
+                        SheetCloseButton { dismiss() }
                     }
                 }
         }
@@ -107,7 +101,7 @@ struct ReportCommentSheet: View {
                     ForEach(reasons, id: \.key) { reason in
                         reasonRow(reason)
                         if reason.key != reasons.last?.key {
-                            Divider()
+                            MenuDivider()
                         }
                     }
                 }

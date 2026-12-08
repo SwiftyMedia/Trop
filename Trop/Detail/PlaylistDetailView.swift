@@ -14,7 +14,11 @@ import GRDB
 @Observable
 final class PlaylistDetailViewModel {
     let playlistId: String
-    var playlist: PlaylistDetailInfo?
+    var playlist: PlaylistDetailInfo? {
+        didSet { songsVersion += 1 }
+    }
+    /// Bumped on every reload; selection is keyed by row position, so a reload (sort, period, sync, refresh) clears it
+    private(set) var songsVersion = 0
     var isLoading = true
     var error: Error?
 
@@ -402,6 +406,11 @@ struct PlaylistDetailView: View {
     @State private var playlistEntity: PlaylistEntity?
     @State private var showMoreSheet = false
     @State private var pendingRoute: DetailRoute?
+    @State private var searchText = ""
+    @State private var isSelecting = false
+    /// Selected rows by position in the full list (a playlist can hold the same song twice)
+    @State private var selection: Set<Int> = []
+    @State private var customCoverURL: String?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -417,6 +426,33 @@ struct PlaylistDetailView: View {
 
     var isEditable: Bool {
         playlistEntity?.isEditable == true && viewModel.autoRoute == nil
+    }
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Songs with their position in the full list, narrowed by the search
+    private func visibleEntries(of playlist: PlaylistDetailInfo) -> [(index: Int, song: SongItem)] {
+        let all = playlist.songs.enumerated().map { (index: $0.offset, song: $0.element) }
+        let query = trimmedQuery
+        guard !query.isEmpty else { return all }
+        return all.filter { entry in
+            entry.song.title.localizedStandardContains(query)
+                || entry.song.artists.contains { $0.name.localizedStandardContains(query) }
+                || (entry.song.album?.localizedStandardContains(query) ?? false)
+        }
+    }
+
+    private func selectedSongs(in playlist: PlaylistDetailInfo) -> [SongItem] {
+        selection.sorted().compactMap { playlist.songs.indices.contains($0) ? playlist.songs[$0] : nil }
+    }
+
+    /// What "remove" means here: out of the playlist, or unlike for Liked Songs
+    private var removeTitle: String? {
+        if isEditable { return "Remove" }
+        if viewModel.autoRoute == .likedSongs { return "Unlike" }
+        return nil
     }
 
     var body: some View {
@@ -439,8 +475,22 @@ struct PlaylistDetailView: View {
             }
         }
         .miniPlayerTracksScroll()
-        .navigationTitle(viewModel.playlist?.title ?? "")
+        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text(viewModel.playlist?.title ?? ""))
+        .onChange(of: viewModel.songsVersion) { _, _ in selection = [] }
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search in playlist"))
+        .searchToolbarBehavior(.minimize)
+        .toolbar { selectionToolbar }
+        .songSelectionToolbar(
+            isSelecting: isSelecting,
+            songs: viewModel.playlist.map(selectedSongs(in:)) ?? [],
+            removeTitle: removeTitle,
+            removeIcon: viewModel.autoRoute == .likedSongs ? "heart.slash" : "trash",
+            onRemove: removeTitle == nil ? nil : {
+                if let playlist = viewModel.playlist { removeSelected(from: playlist) }
+            },
+            onFinish: endSelecting
+        )
         .task {
             guard viewModel.isLoading else { return }
             // load() first: it persists remote editability detected from the
@@ -448,7 +498,64 @@ struct PlaylistDetailView: View {
             await viewModel.load()
             await fetchEntity()
         }
+        .task { await loadCustomCover() }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryOrganizationDidChange)) { _ in
+            Task { await loadCustomCover() }
+        }
         .detailRouteSheet(item: $pendingRoute)
+    }
+
+    @ToolbarContentBuilder
+    private var selectionToolbar: some ToolbarContent {
+        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        if isSelecting, let playlist = viewModel.playlist {
+            SelectionTopBarItems(
+                selection: $selection,
+                selectableIDs: visibleEntries(of: playlist).map(\.index),
+                onDone: endSelecting
+            )
+        }
+    }
+
+    private func startSelecting() {
+        guard viewModel.playlist?.songs.isEmpty == false, !viewModel.isLoading else { return }
+        withAnimation(SelectionAnimation.swap) {
+            selection = []
+            isSelecting = true
+        }
+    }
+
+    private func endSelecting() {
+        withAnimation(SelectionAnimation.swap) {
+            isSelecting = false
+            selection = []
+        }
+    }
+
+    private func removeSelected(from playlist: PlaylistDetailInfo) {
+        let songs = selectedSongs(in: playlist)
+        endSelecting()
+        guard !songs.isEmpty else { return }
+        Task {
+            do {
+                if isEditable {
+                    try await PlaylistMembership.remove(songs, from: playlistId, songsAreFromPlaylist: true)
+                } else if viewModel.autoRoute == .likedSongs {
+                    for song in songs where LikeStore.shared.isLiked(videoId: song.videoId) {
+                        await LikeStore.shared.toggle(song: song)
+                    }
+                }
+            } catch {
+                Log.playlistDetail.error("Removing selected songs failed: \(error)")
+            }
+            await viewModel.load()
+        }
+    }
+
+    private func loadCustomCover() async {
+        guard !playlistId.isEmpty else { return }
+        let meta = await LibraryOrganizer.meta(for: playlistId)
+        customCoverURL = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
     }
 
     private func fetchEntity() async {
@@ -459,6 +566,7 @@ struct PlaylistDetailView: View {
     /// List-based page so songs get QueueView-style long-press drag reorder.
     @ViewBuilder
     private func playlistList(for playlist: PlaylistDetailInfo) -> some View {
+        let entries = visibleEntries(of: playlist)
         List {
             header(for: playlist)
                 .listRowInsets(EdgeInsets())
@@ -472,7 +580,7 @@ struct PlaylistDetailView: View {
                     .listRowSeparator(.hidden)
             }
 
-            if playlist.songs.isEmpty {
+            if entries.isEmpty {
                 VStack(spacing: 8) {
                     Spacer().frame(height: 40)
                     Text("No songs found")
@@ -483,24 +591,43 @@ struct PlaylistDetailView: View {
                 .listRowInsets(EdgeInsets())
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
-            } else if isEditable {
-                ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
-                    songRow(song: song, index: index, in: playlist, editable: true)
+            } else if isSelecting {
+                ForEach(entries, id: \.index) { entry in
+                    SelectableRow(
+                        isSelected: selection.contains(entry.index),
+                        onToggle: { selection.toggle(entry.index) },
+                        content: { SongRowView(song: entry.song, onTap: {}) }
+                    )
+                    .selectionRowFrame(entry.index)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                }
+            } else if isEditable && trimmedQuery.isEmpty {
+                ForEach(entries, id: \.index) { entry in
+                    songRow(song: entry.song, index: entry.index, in: playlist, editable: true)
                 }
                 .onMove { moveSongs($0, to: $1, in: playlist) }
             } else {
-                ForEach(Array(playlist.songs.enumerated()), id: \.offset) { index, song in
-                    songRow(song: song, index: index, in: playlist, editable: false)
+                ForEach(entries, id: \.index) { entry in
+                    songRow(song: entry.song, index: entry.index, in: playlist, editable: false)
                 }
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
+        .twoFingerSelection(
+            order: entries.map(\.index),
+            selection: $selection,
+            isSelecting: isSelecting,
+            onBegin: startSelecting
+        )
     }
 
     @ViewBuilder
     private func songRow(song: SongItem, index: Int, in playlist: PlaylistDetailInfo, editable: Bool) -> some View {
         let row = SongRowView(song: song, onTap: { playSong(song, in: playlist) }, onNavigate: { pendingRoute = $0 })
+            .selectionRowFrame(index)
             .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
@@ -607,7 +734,7 @@ struct PlaylistDetailView: View {
         VStack(spacing: 12) {
             // Playlist artwork
             Group {
-                if let thumbnailUrl = playlist.thumbnailUrl {
+                if let thumbnailUrl = customCoverURL ?? playlist.thumbnailUrl {
                     HeroArtworkView(url: thumbnailUrl)
                 } else {
                     let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)
@@ -618,7 +745,7 @@ struct PlaylistDetailView: View {
                     } else {
                         RoundedRectangle(cornerRadius: 12)
                             .fill(LinearGradient(colors: [.blue, .purple], startPoint: .topLeading, endPoint: .bottomTrailing))
-                            .frame(width: 200, height: 200)
+                            .frame(width: DesignTokens.heroArtwork, height: DesignTokens.heroArtwork)
                             .overlay(
                                 Image(systemName: "music.note.list")
                                     .font(.system(size: 60))

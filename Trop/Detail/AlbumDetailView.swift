@@ -253,6 +253,7 @@ struct AlbumDetailView: View {
     @State private var viewModel: AlbumDetailViewModel
     @State private var pendingRoute: DetailRoute?
     @State private var showMoreSheet = false
+    @Environment(\.settingsStore) private var settings
 
     @Environment(\.dismiss) private var dismiss
 
@@ -327,16 +328,14 @@ struct AlbumDetailView: View {
                         if let artistId = artist.id {
                             NavigationLink(value: DetailRoute.artist(browseId: artistId)) {
                                 Text(artist.name)
-                                    .font(.body)
-                                    .fontWeight(.medium)
-                                    .foregroundColor(.secondary)
+                                    .font(.title3)
+                                    .foregroundStyle(settings.accentColor)
                             }
                             .buttonStyle(.plain)
                         } else {
                             Text(artist.name)
-                                .font(.body)
-                                .fontWeight(.medium)
-                                .foregroundColor(.secondary)
+                                .font(.title3)
+                                .foregroundStyle(settings.accentColor)
                         }
                     }
                 }
@@ -345,9 +344,9 @@ struct AlbumDetailView: View {
             // Metadata: year • song count • duration
             let metaParts = metaStrings(for: album)
             if !metaParts.isEmpty {
-                Text(metaParts.joined(separator: " • "))
-                    .font(.subheadline)
-                    .foregroundStyle(.tertiary)
+                Text(metaParts.joined(separator: " · "))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
 
             // Action buttons: shuffle, play, more (matches playlist header)
@@ -436,7 +435,7 @@ struct AlbumMoreSheet: View {
                     onToggleSave?()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "list.bullet",
                     title: "Add to Queue",
@@ -445,7 +444,7 @@ struct AlbumMoreSheet: View {
                     addToQueue()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.down",
                     title: "Download",
@@ -454,7 +453,7 @@ struct AlbumMoreSheet: View {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.up",
                     title: "Share",

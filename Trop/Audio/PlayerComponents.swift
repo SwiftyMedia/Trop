@@ -74,33 +74,89 @@ struct PlaybackControlsRow: View {
     let onPrevious: () -> Void
     let onPlayPause: () -> Void
     let onNext: () -> Void
+    /// Podcast episodes add 15 s back / 30 s forward around play/pause
+    var onSkip: ((TimeInterval) -> Void)?
 
     var body: some View {
+        // Previous/next shrink to make room for the skip buttons
+        let trackFont: Font = onSkip == nil ? .title : .title3
         HStack(spacing: 0) {
-            Button(action: onPrevious) {
-                Image(systemName: "backward.fill")
-                    .font(.title)
-                    .foregroundStyle(.white)
+            controlButton(icon: "backward.fill", label: "Previous", font: trackFont, enabled: hasPrevious, action: onPrevious)
+
+            if let onSkip {
+                controlButton(icon: "gobackward.15", label: "Back 15 seconds") {
+                    onSkip(-PlayerController.skipBackwardSeconds)
+                }
             }
-            .disabled(!hasPrevious)
-            .opacity(hasPrevious ? 1 : 0.3)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Previous")
 
             PlayerPlayPauseButton(isPlaying: isPlaying, action: onPlayPause)
             .frame(maxWidth: .infinity)
 
-            Button(action: onNext) {
-                Image(systemName: "forward.fill")
-                    .font(.title)
-                    .foregroundStyle(.white)
+            if let onSkip {
+                controlButton(icon: "goforward.30", label: "Forward 30 seconds") {
+                    onSkip(PlayerController.skipForwardSeconds)
+                }
             }
-            .disabled(!hasNext)
-            .opacity(hasNext ? 1 : 0.3)
-            .frame(maxWidth: .infinity)
-            .accessibilityLabel("Next")
+
+            controlButton(icon: "forward.fill", label: "Next", font: trackFont, enabled: hasNext, action: onNext)
         }
         .padding(.horizontal, 24)
+    }
+
+    private func controlButton(
+        icon: String,
+        label: LocalizedStringKey,
+        font: Font = .title,
+        enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(font)
+                .foregroundStyle(.white)
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.3)
+        .frame(maxWidth: .infinity)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Speed picker for podcast episodes (0.5–3×, pitch kept)
+struct PlaybackSpeedMenu: View {
+    @Environment(SettingsStore.self) private var settings
+
+    var body: some View {
+        Menu {
+            Picker("Playback Speed", selection: Binding(
+                get: { settings.podcastPlaybackSpeed },
+                set: { PlayerController.shared.setPodcastSpeed($0) }
+            )) {
+                ForEach(PlayerController.podcastSpeeds, id: \.self) { speed in
+                    Text(Self.label(for: speed)).tag(speed)
+                }
+            }
+        } label: {
+            Text(Self.label(for: settings.podcastPlaybackSpeed))
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(.white.opacity(0.15)))
+        }
+        .accessibilityLabel("Playback Speed")
+        .accessibilityValue(Self.label(for: settings.podcastPlaybackSpeed))
+    }
+
+    private static let formatter: NumberFormatter = {
+        let formatter = NumberFormatter()
+        formatter.minimumFractionDigits = 0
+        formatter.maximumFractionDigits = 2
+        return formatter
+    }()
+
+    private static func label(for speed: Double) -> String {
+        (formatter.string(from: NSNumber(value: speed)) ?? "\(speed)") + "×"
     }
 }
 
@@ -139,11 +195,17 @@ struct PlayerTransportAirPlayFooter: View {
 struct SecondaryActionsRow: View {
     @Binding var showQueue: Bool
     @Binding var isRepeatOn: Bool
+    var showsSpeed = false
 
     var body: some View {
         HStack(spacing: 0) {
             PlayerAirPlayControl()
                 .frame(maxWidth: .infinity)
+
+            if showsSpeed {
+                PlaybackSpeedMenu()
+                    .frame(maxWidth: .infinity)
+            }
 
             // Queue + Repeat stacked like Apple Music
             ZStack(alignment: .topTrailing) {

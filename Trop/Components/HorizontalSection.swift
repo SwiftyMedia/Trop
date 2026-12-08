@@ -7,9 +7,7 @@
 
 import SwiftUI
 
-/// Titled horizontal-scroll section shared by the Home and Explore tabs:
-/// a `NavigationTitleView` header over horizontally scrolling content with
-/// standard edge padding.
+/// Apple Music-style shelf for Home and Explore: a bold header over a per-item snapping row, inset to line up with it
 struct HorizontalSection<Content: View>: View {
     let title: String
     var vSpacing: CGFloat = 0
@@ -21,9 +19,11 @@ struct HorizontalSection<Content: View>: View {
             NavigationTitleView(title: title)
             ScrollView(.horizontal, showsIndicators: false) {
                 content()
-                    .padding(.horizontal, DesignTokens.screenHPadding)
+                    .scrollTargetLayout()
                     .padding(.vertical, contentVerticalPadding)
             }
+            .contentMargins(.horizontal, DesignTokens.screenHPadding, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
         }
     }
 }

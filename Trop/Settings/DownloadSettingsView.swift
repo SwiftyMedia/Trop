@@ -29,11 +29,18 @@ struct DownloadSettingsView: View {
                 SettingsPickerRow("Download Quality", icon: "waveform", selection: $settings.downloadQuality)
                 SettingsToggleRow("Wi-Fi Only", icon: "wifi", isOn: $settings.wifiOnlyDownloads)
                 SettingsToggleRow("Auto-Download on Like", icon: "heart.fill", isOn: $settings.autoDownloadOnLike)
-                SettingsToggleRow("Auto-Download New Episodes", icon: "antenna.radiowaves.left.and.right", isOn: $settings.autoDownloadNewEpisodes)
             } header: {
                 Text("Preferences")
             } footer: {
                 Text("Auto-download saves liked songs for offline playback. Wi-Fi Only blocks downloads on cellular data.")
+            }
+
+            Section {
+                SettingsToggleRow("Auto-Download New Episodes", icon: "antenna.radiowaves.left.and.right", isOn: $settings.autoDownloadNewEpisodes)
+            } header: {
+                Text("Podcasts")
+            } footer: {
+                Text("Trop checks subscribed podcasts a few times a day. Episodes found in the background download when you next open Trop.")
             }
         }
         .navigationTitle("Download Settings")

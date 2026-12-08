@@ -27,11 +27,12 @@ enum DesignTokens {
     static let thumbRadius: CGFloat = 4
     static let cardRadius: CGFloat = 8
     static let tileRadius: CGFloat = 12
-    static let sheetRadius: CGFloat = 16
+    static let sheetRadius: CGFloat = 24
 
     // MARK: - Sizes
 
     static let thumbSmall: CGFloat = 40
     static let thumbMedium: CGFloat = 48
-    static let heroArtwork: CGFloat = 200
+    /// Detail-page artwork, about two thirds of the screen width like Apple Music
+    static let heroArtwork: CGFloat = 264
 }

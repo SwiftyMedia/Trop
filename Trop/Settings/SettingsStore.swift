@@ -81,6 +81,23 @@ enum LyricsAlignment: String, CaseIterable, Identifiable, SettingsOption {
     }
 }
 
+/// Order of albums, artists and playlists in the library
+enum LibraryCollectionSort: String, CaseIterable, Identifiable, SettingsOption {
+    case name
+    case nameDescending
+    case recentlyAdded
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .name: return "Name (A–Z)"
+        case .nameDescending: return "Name (Z–A)"
+        case .recentlyAdded: return "Recently Added"
+        }
+    }
+}
+
 extension AudioQuality: SettingsOption {
     public var displayName: String {
         switch self {
@@ -212,6 +229,21 @@ final class SettingsStore {
         didSet { Self.defaults.set(gaplessPlayback, forKey: Keys.gaplessPlayback) }
     }
 
+    /// Seconds one song's end overlaps the next one's start; 0 is off
+    var crossfadeSeconds: Double {
+        didSet { Self.defaults.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds) }
+    }
+
+    /// Plays consecutive tracks of the same album without a crossfade
+    var crossfadeKeepAlbumsGapless: Bool {
+        didSet { Self.defaults.set(crossfadeKeepAlbumsGapless, forKey: Keys.crossfadeKeepAlbumsGapless) }
+    }
+
+    /// Playback speed for podcast episodes; songs always play at 1×
+    var podcastPlaybackSpeed: Double {
+        didSet { Self.defaults.set(podcastPlaybackSpeed, forKey: Keys.podcastPlaybackSpeed) }
+    }
+
     var autoplaySimilar: Bool {
         didSet { Self.defaults.set(autoplaySimilar, forKey: Keys.autoplaySimilar) }
     }
@@ -309,6 +341,27 @@ final class SettingsStore {
         didSet { Self.defaults.set(autoDownloadNewEpisodes, forKey: Keys.autoDownloadNewEpisodes) }
     }
 
+    /// Posts a notification when a subscribed podcast has a new episode
+    var newEpisodeNotifications: Bool {
+        didSet { Self.defaults.set(newEpisodeNotifications, forKey: Keys.newEpisodeNotifications) }
+    }
+
+    /// Posts a notification when a followed artist has a new album or single
+    var newReleaseNotifications: Bool {
+        didSet { Self.defaults.set(newReleaseNotifications, forKey: Keys.newReleaseNotifications) }
+    }
+
+    // MARK: - Library
+
+    var libraryCollectionSort: LibraryCollectionSort {
+        didSet { Self.defaults.set(libraryCollectionSort.rawValue, forKey: Keys.libraryCollectionSort) }
+    }
+
+    /// Grid columns on iPhone (2 or 3); wider screens add two more
+    var libraryGridColumns: Int {
+        didSet { Self.defaults.set(libraryGridColumns, forKey: Keys.libraryGridColumns) }
+    }
+
     // MARK: - Sync
 
     var syncArtists: Bool {
@@ -359,6 +412,13 @@ final class SettingsStore {
         static let audioQuality = "settings.audioQuality"
         static let audioNormalization = "settings.audioNormalization"
         static let gaplessPlayback = "settings.gaplessPlayback"
+        static let crossfadeSeconds = "settings.crossfadeSeconds"
+        static let crossfadeKeepAlbumsGapless = "settings.crossfadeKeepAlbumsGapless"
+        static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
+        static let newEpisodeNotifications = "settings.newEpisodeNotifications"
+        static let newReleaseNotifications = "settings.newReleaseNotifications"
+        static let libraryCollectionSort = "settings.libraryCollectionSort"
+        static let libraryGridColumns = "settings.libraryGridColumns"
         static let autoplaySimilar = "settings.autoplaySimilar"
         static let persistQueue = "settings.persistQueue"
         static let lastRadioStyle = "settings.lastRadioStyle"
@@ -429,6 +489,9 @@ final class SettingsStore {
         audioQuality = Self.loadEnum(Keys.audioQuality, default: .auto)
         audioNormalization = Self.load(Keys.audioNormalization, default: false)
         gaplessPlayback = Self.load(Keys.gaplessPlayback, default: true)
+        crossfadeSeconds = min(12, max(0, Self.load(Keys.crossfadeSeconds, default: 0 as Double)))
+        crossfadeKeepAlbumsGapless = Self.load(Keys.crossfadeKeepAlbumsGapless, default: true)
+        podcastPlaybackSpeed = min(3, max(0.5, Self.load(Keys.podcastPlaybackSpeed, default: 1 as Double)))
         autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)
         persistQueue = Self.load(Keys.persistQueue, default: false)
         lastRadioStyle = Self.loadEnum(Keys.lastRadioStyle, default: .similar)
@@ -450,6 +513,10 @@ final class SettingsStore {
         wifiOnlyDownloads = Self.load(Keys.wifiOnlyDownloads, default: false)
         autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
         autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)
+        newEpisodeNotifications = Self.load(Keys.newEpisodeNotifications, default: true)
+        newReleaseNotifications = Self.load(Keys.newReleaseNotifications, default: true)
+        libraryCollectionSort = Self.loadEnum(Keys.libraryCollectionSort, default: .name)
+        libraryGridColumns = min(3, max(2, Self.load(Keys.libraryGridColumns, default: 2)))
         syncArtists = Self.load(Keys.syncArtists, default: true)
         syncPlaylists = Self.load(Keys.syncPlaylists, default: true)
         syncAlbums = Self.load(Keys.syncAlbums, default: true)

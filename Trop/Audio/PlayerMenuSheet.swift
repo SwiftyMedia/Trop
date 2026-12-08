@@ -43,14 +43,14 @@ struct PlayerMenuSheet: View {
                 MenuCard {
                     viewArtistRow
                     if let albumId = song.firstAlbumBrowseId {
-                        Divider()
+                        MenuDivider()
                         MenuRow(icon: "record.circle", title: "View Album", subtitle: song.album) {
                             navigate(.album(browseId: albumId))
                         }
                     }
-                    Divider()
+                    MenuDivider()
                     pinRow
-                    Divider()
+                    MenuDivider()
                     downloadRow
                 }
                 MenuCard {
@@ -59,12 +59,12 @@ struct PlayerMenuSheet: View {
                         title: "Comments",
                         subtitle: "Top & newest from YouTube"
                     ) { showComments = true }
-                    Divider()
+                    MenuDivider()
                     NavigationLink(value: Destination.details) {
                         MenuRowLabel(icon: "info.circle", title: "Details", subtitle: "Metadata & stream information")
                     }
                     .buttonStyle(.plain)
-                    Divider()
+                    MenuDivider()
                     NavigationLink(value: Destination.similar) {
                         MenuRowLabel(
                             icon: "dot.radiowaves.left.and.right",
@@ -73,19 +73,20 @@ struct PlayerMenuSheet: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    Divider()
+                    MenuDivider()
                     MenuRow(
                         icon: "slider.horizontal.3",
                         title: "Customize Radio",
                         subtitle: "Style, size & explicit filter"
                     ) { showRadioOptions = true }
-                    Divider()
+                    MenuDivider()
                     MenuRow(
                         icon: "moon.zzz",
                         title: "Sleep Timer",
                         subtitle: sleepTimer.statusText
                     ) { showSleepTimer = true }
                 }
+                SongFeedbackCard(song: song, onDone: { dismiss() })
             }
             .navigationDestination(for: Destination.self) { dest in
                 switch dest {
@@ -146,25 +147,29 @@ struct PlayerMenuSheet: View {
 
     // MARK: - EQ + App Volume
 
-    private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(Color(.secondarySystemGroupedBackground))
+    private var eqVolumeCard: some View {
+        MenuCard {
+            eqVolumeRow
+                .padding(16)
+        }
     }
 
-    private var eqVolumeCard: some View {
+    private var eqVolumeRow: some View {
         HStack(spacing: 12) {
             NavigationLink(value: Destination.equalizer) {
                 Label("EQ", systemImage: "slider.horizontal.3")
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(Capsule().fill(settings.accentColor.opacity(0.15)))
-                    .foregroundStyle(settings.accentColor)
+                    .background(Capsule().fill(SheetSurface.fill))
+                    .foregroundStyle(Color(uiColor: .label))
             }
+            .tint(Color(uiColor: .label))
 
             Image(systemName: volumeIconName)
                 .font(.callout)
-                .foregroundStyle(settings.accentColor)
+                .foregroundStyle(.secondary)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 24)
 
             VolumeSlider(
@@ -175,13 +180,10 @@ struct PlayerMenuSheet: View {
                         SleepTimerController.shared.noteUserInteraction()
                         PlayerController.shared.applyPlayerVolume()
                     }
-                ),
-                accentColor: settings.accentColor
+                )
             )
             .accessibilityLabel("App volume")
         }
-        .padding(16)
-        .background(cardBackground)
     }
 
     private var volumeIconName: String {
@@ -196,43 +198,17 @@ struct PlayerMenuSheet: View {
     // MARK: - Quick Actions
 
     private var actionGrid: some View {
-        HStack(spacing: 0) {
-            actionButton(icon: "dot.radiowaves.left.and.right", label: "Start Radio") {
+        SheetActionTiles {
+            SheetActionTile(icon: "dot.radiowaves.left.and.right", label: "Start Radio") {
                 startRadio()
             }
-            separator
-            actionButton(icon: "music.note.list", label: "Playlist") {
+            SheetActionTile(icon: "music.note.list", label: "Playlist") {
                 showPlaylistPicker = true
             }
-            separator
-            actionButton(icon: "square.and.arrow.up", label: "Share") {
+            SheetActionTile(icon: "square.and.arrow.up", label: "Share") {
                 showShareDialog = true
             }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var separator: some View {
-        Color(.separator)
-            .frame(width: 0.5, height: 28)
-    }
-
-    private func actionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(settings.accentColor)
-                Text(LocalizedStringKey(label))
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: - Download Row
@@ -269,7 +245,7 @@ struct PlayerMenuSheet: View {
                 } else {
                     Image(systemName: "music.mic")
                         .font(.system(size: 18))
-                        .foregroundStyle(settings.accentColor)
+                        .foregroundStyle(.primary)
                         .frame(width: 26)
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -359,121 +335,6 @@ struct PlayerMenuSheet: View {
     }
 }
 
-// MARK: - Add to Playlist Picker
-
-/// Lets the user pick which playlist to add `song` to, or create a new one.
-struct AddSongToPlaylistSheet: View {
-    let song: SongItem
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var playlists: [PlaylistEntity] = []
-    @State private var isLoading = true
-    @State private var addedTo: Set<String> = []
-    @State private var showNewPlaylistAlert = false
-    @State private var newPlaylistTitle = ""
-    @State private var isCreating = false
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if isLoading {
-                    ProgressView()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if playlists.isEmpty {
-                    ContentUnavailableView(
-                        "No Playlists",
-                        systemImage: "music.note.list",
-                        description: Text("Create one below to start collecting songs.")
-                    )
-                } else {
-                    List(playlists, id: \.id) { playlist in
-                        Button {
-                            addTo(playlist)
-                        } label: {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(playlist.name)
-                                        .foregroundStyle(.primary)
-                                    if let count = playlist.remoteSongCount {
-                                        Text("\(count) songs")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                if addedTo.contains(playlist.id) {
-                                    Image(systemName: "checkmark")
-                                        .foregroundStyle(.green)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .navigationTitle("Add to Playlist")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        newPlaylistTitle = ""
-                        showNewPlaylistAlert = true
-                    } label: {
-                        Image(systemName: "plus")
-                    }
-                    .accessibilityLabel("New playlist")
-                }
-            }
-            .textPrompt(
-                "New Playlist",
-                isPresented: $showNewPlaylistAlert,
-                placeholder: "Playlist name",
-                text: $newPlaylistTitle,
-                okTitle: "Create",
-                message: Text("Adds “\(song.title)” once created.")
-            ) {
-                Task { await createAndAdd() }
-            }
-            .task { await loadPlaylists() }
-        }
-        .appSheetChrome()
-    }
-
-    private func loadPlaylists() async {
-        playlists = (try? await DatabaseService.shared.fetchPlaylists(limit: 100)) ?? []
-        isLoading = false
-    }
-
-    private func addTo(_ playlist: PlaylistEntity) {
-        guard !addedTo.contains(playlist.id) else { return }
-        Task {
-            do {
-                try await SyncBridge.mutations.addToPlaylist(playlistId: playlist.id, songId: song.videoId)
-                addedTo.insert(playlist.id)
-            } catch {
-                addedTo.remove(playlist.id)
-            }
-        }
-    }
-
-    private func createAndAdd() async {
-        let title = newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty, !isCreating else { return }
-        isCreating = true
-        defer { isCreating = false }
-        do {
-            let playlistId = try await SyncBridge.mutations.createPlaylist(title: title)
-            try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: song.videoId)
-            await loadPlaylists()
-            addedTo.insert(playlistId)
-        } catch {
-            // Leave the sheet open so the user can retry.
-        }
-    }
-}
-
 // MARK: - Details (Nerdy Metadata)
 
 struct SongDetailsView: View {
@@ -497,7 +358,6 @@ struct SongDetailsView: View {
             }
             .padding(16)
         }
-        .background(Color(.systemGroupedBackground))
         .navigationTitle("Details")
         .navigationBarTitleDisplayMode(.inline)
         .task { await loadMetadata() }
@@ -557,13 +417,9 @@ struct SongDetailsView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 6)
-            VStack(spacing: 0) {
+            MenuCard {
                 content()
             }
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Color(.secondarySystemGroupedBackground))
-            )
         }
     }
 
@@ -604,29 +460,30 @@ struct SongDetailsView: View {
 
 // MARK: - Volume Slider 
 
-/// Thick capsule slider with a round thumb
+/// Thin knobless bar like the Music volume slider, thickening while dragged
 private struct VolumeSlider: View {
     @Binding var value: Double
-    let accentColor: Color
+    @GestureState private var isDragging = false
 
     var body: some View {
         GeometryReader { geo in
-            let width = max(0, geo.size.width)
+            let width = max(1, geo.size.width)
+            let barHeight: CGFloat = isDragging ? 12 : 7
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color(.tertiarySystemFill))
+                    .fill(Color(uiColor: .label).opacity(0.18))
                 Capsule()
-                    .fill(accentColor)
-                    .frame(width: max(16, width * value))
-                Circle()
-                    .fill(Color.white)
-                    .frame(width: 15, height: 15)
-                    .shadow(color: .black.opacity(0.25), radius: 2.5, x: 0, y: 1)
-                    .offset(x: min(width - 15, max(0, width * value - 7.5)))
+                    .fill(Color(uiColor: .label))
+                    .frame(width: width * value)
             }
+            .frame(height: barHeight)
+            .clipShape(Capsule())
+            .frame(maxHeight: .infinity)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isDragging)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($isDragging) { _, state, _ in state = true }
                     .onChanged { gesture in
                         value = (gesture.location.x / width).clamped01
                     }

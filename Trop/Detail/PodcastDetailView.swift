@@ -43,6 +43,8 @@ final class PodcastDetailViewModel {
                 }
             }
 
+            // Only shows record episodes; the "New Episodes" feed would claim them and hide them from the show's check
+            guard PodcastEntity.isShow(browseId) else { return }
             let fresh = await EpisodePlaybackStore.shared.syncKnownEpisodes(
                 parsed.episodes, podcastId: browseId, podcastName: parsed.title
             )
@@ -483,7 +485,8 @@ struct PodcastDetailView: View {
         // stacked underneath, then a Subscribe pill + playlist-style ⋮
         // overflow button. No big play button — playback starts per-episode.
         VStack(spacing: 10) {
-            HeroArtworkView(url: podcast.thumbnailUrl)
+            // A little smaller than album art, as in Apple Podcasts
+            HeroArtworkView(url: podcast.thumbnailUrl, size: 220)
 
             Text(podcast.title)
                 .font(.title2)
@@ -617,7 +620,7 @@ struct PodcastMoreSheet: View {
                     onToggleSubscribe?()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "play.fill",
                     title: "Play All",
@@ -626,7 +629,7 @@ struct PodcastMoreSheet: View {
                     onPlayAll?()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "list.bullet",
                     title: "Add to Queue",
@@ -635,7 +638,7 @@ struct PodcastMoreSheet: View {
                     addToQueue()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.down",
                     title: "Download",
@@ -644,7 +647,7 @@ struct PodcastMoreSheet: View {
                     downloadAll()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "square.and.arrow.up",
                     title: "Share",
@@ -739,6 +742,7 @@ private struct EpisodeRowView: View {
     @ObservedObject private var downloadManager = DownloadManager.shared
     @State private var progress: Double = 0
     @State private var hasResume = false
+    @State private var isPlayed = false
     @State private var showMenu = false
 
     var body: some View {
@@ -753,7 +757,7 @@ private struct EpisodeRowView: View {
                     Text(episode.title)
                         .font(.subheadline)
                         .fontWeight(.semibold)
-                        .foregroundColor(.primary)
+                        .foregroundColor(isPlayed ? .secondary : .primary)
                         .lineLimit(2)
                         .onTapGesture(perform: onTap)
 
@@ -769,6 +773,12 @@ private struct EpisodeRowView: View {
                     }
 
                     HStack(spacing: 4) {
+                        if isPlayed {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityLabel("Played")
+                        }
                         if downloadManager.isDownloaded(videoId: episode.videoId) {
                             Image(systemName: "arrow.down.circle.fill")
                                 .font(.caption)
@@ -806,6 +816,17 @@ private struct EpisodeRowView: View {
                 .padding(.bottom, 6)
             }
         }
+        .contextMenu {
+            Button {
+                togglePlayed()
+            } label: {
+                if isPlayed {
+                    Label("Mark as Unplayed", systemImage: "circle")
+                } else {
+                    Label("Mark as Played", systemImage: "checkmark.circle")
+                }
+            }
+        }
         .sheet(isPresented: $showMenu) {
             SongMenuSheet(
                 song: episode.toSongItem(),
@@ -813,14 +834,30 @@ private struct EpisodeRowView: View {
             )
         }
         .task(id: episode.videoId) {
-            // Tracked progress drives the bar and auto-resume on tap.
-            if let saved = await EpisodePlaybackStore.shared.position(for: episode.videoId),
-               !saved.isFinished, saved.position > 10 {
-                progress = saved.progress
-                hasResume = true
-            } else {
-                hasResume = false
-            }
+            await loadPlaybackState()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .episodePlayedStateDidChange)) { note in
+            guard note.object as? String == episode.videoId else { return }
+            Task { await loadPlaybackState() }
+        }
+    }
+
+    private func loadPlaybackState() async {
+        isPlayed = await EpisodePlaybackStore.shared.isPlayed(videoId: episode.videoId)
+        // Tracked progress drives the bar and auto-resume on tap
+        if let saved = await EpisodePlaybackStore.shared.position(for: episode.videoId),
+           !saved.isFinished, saved.position > 10 {
+            progress = saved.progress
+            hasResume = true
+        } else {
+            hasResume = false
+        }
+    }
+
+    private func togglePlayed() {
+        let song = episode.toSongItem()
+        let markPlayed = !isPlayed
+        isPlayed = markPlayed
+        Task { await EpisodePlaybackStore.shared.setPlayed(markPlayed, episode: song) }
     }
 }

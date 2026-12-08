@@ -53,8 +53,7 @@ enum PlaybackQueue {
             guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId, options: options),
                   radio.songs.count > 1 else { return }
             guard NowPlaying.shared.videoId == song.videoId else { return }
-            NowPlaying.shared.queueSongs = preservingArtists(radio.songs, over: NowPlaying.shared.queueSongs)
-            NowPlaying.shared.queueIndex = radio.currentIndex
+            adoptRadio(radio)
         }
     }
 
@@ -73,14 +72,21 @@ enum PlaybackQueue {
             guard let radio = try? await PersonalizationService.shared.fetchRadio(videoId: song.videoId),
                   radio.songs.count > 1,
                   NowPlaying.shared.videoId == song.videoId else { return }
-            NowPlaying.shared.queueSongs = preservingArtists(radio.songs, over: NowPlaying.shared.queueSongs)
-            NowPlaying.shared.queueIndex = radio.currentIndex
+            adoptRadio(radio)
         }
+    }
+
+    /// Swaps the radio in as the queue, minus blocked songs, keeping the playing song current
+    private static func adoptRadio(_ radio: (songs: [SongItem], currentIndex: Int)) {
+        let kept = BlockList.shared.filterRadio(radio.songs, currentIndex: radio.currentIndex)
+        NowPlaying.shared.queueSongs = preservingArtists(kept.songs, over: NowPlaying.shared.queueSongs)
+        NowPlaying.shared.queueIndex = kept.currentIndex
     }
 
     private static func preservingArtists(_ songs: [SongItem], over current: [SongItem]) -> [SongItem] {
         guard !current.isEmpty else { return songs }
-        let existingById = Dictionary(uniqueKeysWithValues: current.map { ($0.videoId, $0) })
+        // The queue can hold a song twice, which would trap `uniqueKeysWithValues`
+        let existingById = Dictionary(current.map { ($0.videoId, $0) }, uniquingKeysWith: { first, _ in first })
         return songs.map { song in
             guard let old = existingById[song.videoId], old.artists.count > song.artists.count else { return song }
             var merged = song

@@ -22,4 +22,9 @@ struct PodcastEntity: Codable, Hashable, FetchableRecord, PersistableRecord {
         case thumbnailUrl = "thumbnail_url"
         case subscribedAt = "subscribed_at"
     }
+
+    /// True for a podcast show, not YouTube's "New Episodes" feed (VLRDPN) the library also syncs
+    static func isShow(_ browseId: String) -> Bool {
+        browseId.hasPrefix("MPSP")
+    }
 }

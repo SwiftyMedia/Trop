@@ -92,7 +92,10 @@ final class SearchViewModel {
 
     /// Artist hero for artist queries (top result is an artist).
     private(set) var heroArtist: ArtistItem?
-    private(set) var heroSongs: [SongItem] = []
+    private var allHeroSongs: [SongItem] = []
+    var heroSongs: [SongItem] {
+        SettingsStore.shared.hideExplicit ? allHeroSongs.filter { !$0.isExplicit } : allHeroSongs
+    }
 
     /// Latest play timestamp per videoId, for Recently Played sorting.
     /// Shared across instances — the search view model is recreated on tab
@@ -137,19 +140,22 @@ final class SearchViewModel {
 
     var availableFilters: [String] {
         var filters = ["Library"]
-        let titles = Set(results.map(\.title))
+        let titles = Set(displaySections.map(\.title))
         filters.append(contentsOf: Self.displayOrder.filter { titles.contains($0) })
         return filters
     }
 
     /// Results ordered for display, with the active sort applied to
-    /// Songs/Videos (and Albums for Date Released).
+    /// Songs/Videos (and Albums for Date Released); Hide Explicit Content applies here, not when parsing, so toggling it updates live
     var displaySections: [SearchSection] {
+        let hideExplicit = SettingsStore.shared.hideExplicit
         let ordered = Self.displayOrder.compactMap { title in
             results.first { $0.title == title }
         } + results.filter { !Self.displayOrder.contains($0.title) }
-        return ordered.map { section in
-            SearchSection(title: section.title, items: sortedItems(section))
+        return ordered.compactMap { section in
+            var items = sortedItems(section)
+            if hideExplicit { items.removeAll(where: \.isExplicit) }
+            return items.isEmpty ? nil : SearchSection(title: section.title, items: items)
         }
     }
 
@@ -282,7 +288,7 @@ final class SearchViewModel {
         selectedSectionFilter = nil
         isShowingLibrary = false
         heroArtist = nil
-        heroSongs = []
+        allHeroSongs = []
         suggestionsTask?.cancel()
         suggestionsGeneration += 1
         suggestions = []
@@ -313,7 +319,7 @@ final class SearchViewModel {
             isShowingLibrary = false
             extractHero()
             let summary = results.map { "\($0.title):\($0.items.count)" }.joined(separator: ", ")
-            Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none") heroSongs=\(heroSongs.count)")
+            Log.search.debug("Results for '\(query)': [\(summary)] hero=\(heroArtist?.name ?? "none") heroSongs=\(allHeroSongs.count)")
             phase = results.isEmpty && heroArtist == nil ? .noResults : .results
         } catch {
             guard query == submittedQuery else { return }
@@ -330,20 +336,20 @@ final class SearchViewModel {
     /// the flat sections so nothing shows twice.
     private func extractHero() {
         heroArtist = nil
-        heroSongs = []
+        allHeroSongs = []
         guard let index = results.firstIndex(where: { section in
             if case .artist = section.items.first { return true }
             return false
         }) else { return }
         guard case .artist(let artist) = results[index].items.first else { return }
         heroArtist = artist
-        heroSongs = results[index].items.dropFirst().compactMap { item in
+        allHeroSongs = results[index].items.dropFirst().compactMap { item in
             if case .song(let song) = item { return song }
             return nil
         }
         let remaining = results[index].items.filter { item in
             if case .artist = item { return false }
-            if case .song(let song) = item { return !heroSongs.contains(where: { $0.videoId == song.videoId }) }
+            if case .song(let song) = item { return !allHeroSongs.contains(where: { $0.videoId == song.videoId }) }
             return true
         }
         if remaining.isEmpty {
@@ -403,7 +409,7 @@ final class SearchViewModel {
         selectedSectionFilter = nil
         isShowingLibrary = false
         heroArtist = nil
-        heroSongs = []
+        allHeroSongs = []
         error = nil
         phase = .idle
     }

@@ -24,6 +24,12 @@ struct TropApp: App {
         observePlaybackSettings()
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
         Task { @MainActor in DiscordIntegration.shared.start() }
+        Task(priority: .utility) { await LyricsService.shared.pruneStored() }
+        Task { @MainActor in await BlockList.shared.load() }
+        // Not in a Task: refresh handler and notification delegate must be set before launch ends, or iOS drops what launched Trop
+        UpdateCheckService.registerBackgroundTask()
+        NotificationInbox.shared.start()
+        UpdateCheckService.shared.start()
         // Warm up the PoToken WebView early so the first song doesn't wait on it
         Task(priority: .utility) {
             try? await Task.sleep(for: .seconds(1))
@@ -45,6 +51,7 @@ struct TropApp: App {
             _ = settings.equalizerGains
             _ = settings.audioNormalization
             _ = settings.gaplessPlayback
+            _ = settings.crossfadeSeconds
         } onChange: {
             Task { @MainActor in
                 PlayerController.shared.applyPlaybackSettings()

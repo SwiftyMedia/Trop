@@ -24,6 +24,8 @@ struct FullPlayerView: View {
     }
     @State private var showLyrics = false
     @State private var showQueue = false
+    @State private var isQueueSelecting = false
+    @Namespace private var queueMorph
     @State private var pendingRoute: DetailRoute?
     @State private var showSongMenu = false
     @State private var artworkEntryOffset: CGFloat = 0
@@ -33,6 +35,11 @@ struct FullPlayerView: View {
 
     private var playerBackgroundColors: [Color] {
         canvasDominantColors ?? np.dominantColors
+    }
+
+    /// Artwork is small in the queue header
+    private var artworkInQueue: Bool {
+        showQueue && !np.isVideoMode && !showLyrics
     }
 
     /// True once lyrics (synced or plain) have been fetched for this track.
@@ -55,54 +62,37 @@ struct FullPlayerView: View {
                 Color.black
                     .ignoresSafeArea()
                 if settings.playerBackgroundStyle != .solid {
-                    LinearGradient(
-                        colors: [
-                            playerBackgroundColors.first ?? Color(red: 0.15, green: 0.15, blue: 0.2),
-                            playerBackgroundColors.last ?? Color(red: 0.05, green: 0.05, blue: 0.08)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                    .animation(.easeInOut(duration: 0.8), value: playerBackgroundColors)
-                    .overlay(alignment: .top) {
-                        Circle()
-                            .fill(playerBackgroundColors.first ?? .blue)
-                            .frame(width: 400, height: 400)
-                            .blur(radius: 120)
-                            .opacity(0.45)
-                            .offset(y: -150)
-                            .allowsHitTesting(false)
-                    }
-                    .opacity(np.isVideoMode ? 0 : 1)
+                    // Drifting, artwork-colored backdrop
+                    NowPlayingMeshBackground(colors: playerBackgroundColors, isPaused: np.isVideoMode)
+                        .ignoresSafeArea()
+                        .opacity(np.isVideoMode ? 0 : 1)
                 }
 
-                // In video mode the artwork stays mounted at opacity 0: removed,
-                // it cut out in one frame instead of fading with the layout.
+                // Full-bleed artwork slot; the queue header holds the other
+                Color.clear
+                    .frame(maxWidth: .infinity)
+                    .frame(height: min(
+                        (geometry.size.height + geometry.safeAreaInsets.top) * 0.58,
+                        geometry.size.height * 0.66
+                    ))
+                    .matchedGeometryEffect(id: QueueMorphID.heroArtwork, in: queueMorph)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+
+                // One artwork view shrinks into the queue header; kept at opacity 0 in video mode so it fades, not cuts
                 let songArtworkVisible = !showLyrics && !showQueue && !np.isVideoMode
-                if songArtworkVisible || (np.isVideoMode && !showLyrics) {
+                if !showLyrics {
                     songArtwork
-                        .frame(maxWidth: .infinity)
-                        .frame(height: min(
-                            (geometry.size.height + geometry.safeAreaInsets.top) * 0.58,
-                            geometry.size.height * 0.66
-                        ))
                         .compositingGroup()
-                        .clipped()
-                        .mask {
-                            LinearGradient(
-                                stops: [
-                                    .init(color: .white, location: 0),
-                                    .init(color: .white, location: 0.62),
-                                    .init(color: .clear, location: 1)
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        }
-                        .offset(y: -geometry.safeAreaInsets.top)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .opacity(songArtworkVisible ? 1 : 0)
+                        .mask { artworkMask(inQueue: artworkInQueue) }
+                        .clipShape(.rect(cornerRadius: artworkInQueue ? 8 : 0, style: .continuous))
+                        .matchedGeometryEffect(
+                            id: artworkInQueue ? QueueMorphID.queueArtwork : QueueMorphID.heroArtwork,
+                            in: queueMorph,
+                            isSource: false
+                        )
+                        .opacity(np.isVideoMode ? 0 : 1)
                         .allowsHitTesting(songArtworkVisible)
                 }
 
@@ -130,68 +120,51 @@ struct FullPlayerView: View {
                         )
                     } else if np.isVideoMode {
                         musicVideoContent
-                    } else if showQueue {
-                        QueueView(
-                            showQueue: $showQueue,
-                            isShuffleOn: $np.isShuffleOn,
-                            isRepeatOn: $np.isRepeatOn,
-                            editingProgress: $editingProgress,
-                            isEditingSlider: $isEditingSlider,
-                            pendingRoute: $pendingRoute,
-                            progressSlider: { progressSlider(horizontalPadding: horizontalPadding) }
-                        )
                     } else {
-                        Color.clear.frame(height: isCompact ? 4 : 8)
+                        if showQueue {
+                            QueueView(
+                                showQueue: $showQueue,
+                                isShuffleOn: $np.isShuffleOn,
+                                isRepeatOn: $np.isRepeatOn,
+                                pendingRoute: $pendingRoute,
+                                morphNamespace: queueMorph,
+                                onSelectingChange: { isQueueSelecting = $0 }
+                            )
+                        } else {
+                            Color.clear.frame(height: isCompact ? 4 : 8)
 
-                        Spacer(minLength: isCompact ? 8 : 16)
+                            Spacer(minLength: isCompact ? 8 : 16)
 
-                        titleAndActionsRow
-                            .padding(.horizontal, horizontalPadding)
-                            .padding(.bottom, isCompact ? 10 : 14)
+                            titleAndActionsRow
+                                .padding(.horizontal, horizontalPadding)
+                                .padding(.bottom, isCompact ? 10 : 14)
 
-                        LyricsEntryRow(
-                            preview: lyricPreview,
-                            hasLyrics: hasLyricsForCurrentTrack,
-                            horizontalPadding: horizontalPadding,
-                            onOpen: {
-                                withAnimation(.easeInOut(duration: 0.3)) {
-                                    showLyrics = true
+                            LyricsEntryRow(
+                                preview: lyricPreview,
+                                hasLyrics: hasLyricsForCurrentTrack,
+                                horizontalPadding: horizontalPadding,
+                                onOpen: {
+                                    withAnimation(.easeInOut(duration: 0.3)) {
+                                        showLyrics = true
+                                    }
                                 }
-                            }
-                        )
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 33, alignment: .bottom)
+                            )
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 33, alignment: .bottom)
+                        }
 
-                        progressSlider(horizontalPadding: horizontalPadding)
-                            .padding(.top, 4)
-                            .padding(.bottom, isCompact ? 8 : 12)
-
-                        PlaybackControlsRow(
-                            isPlaying: np.isPlaying,
-                            hasPrevious: np.hasPrevious,
-                            hasNext: np.hasNext,
-                            onPrevious: { np.playPrevious() },
-                            onPlayPause: { player.togglePlayPause() },
-                            onNext: { np.playNext() }
-                        )
-                        .scaleEffect(isCompact ? 0.94 : 1)
-                        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: np.isPlaying)
-                        .padding(.bottom, isCompact ? 2 : 8)
-
-                        SecondaryActionsRow(
-                            showQueue: $showQueue,
-                            isRepeatOn: $np.isRepeatOn
-                        )
-                        .scaleEffect(isCompact ? 0.92 : 1)
-
-                        Color.clear.frame(height: isCompact ? 2 : 8)
+                        // Shared with the queue so the transport holds still while the layout changes
+                        if !(showQueue && isQueueSelecting) {
+                            playerTransport(horizontalPadding: horizontalPadding, isCompact: isCompact)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity)
             }
             .offset(y: collapseOffset)
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: collapseOffset)
-            .animation(.easeInOut(duration: 0.35), value: showQueue)
+            .animation(.playerQueueMorph, value: showQueue)
+            .animation(SelectionAnimation.swap, value: isQueueSelecting)
             .simultaneousGesture(collapseDrag)
             .onChange(of: np.videoId) { _, _ in
                 // Video mode carries over to the next track (NowPlaying swaps
@@ -352,6 +325,7 @@ struct FullPlayerView: View {
                 titleHeight: 28
             )
             .frame(maxWidth: .infinity, alignment: .leading)
+            .matchedGeometryEffect(id: QueueMorphID.title, in: queueMorph, properties: .position, anchor: .leading)
             .layoutPriority(1)
 
             HStack(spacing: 8) {
@@ -366,7 +340,55 @@ struct FullPlayerView: View {
                     }
                 }
             }
+            .matchedGeometryEffect(id: QueueMorphID.actions, in: queueMorph, properties: .position, anchor: .trailing)
         }
+    }
+
+    /// Fades the full-bleed artwork into the backdrop; whole in the queue header
+    private func artworkMask(inQueue: Bool) -> some View {
+        ZStack {
+            LinearGradient(
+                stops: [
+                    .init(color: .white, location: 0),
+                    .init(color: .white, location: 0.62),
+                    .init(color: .clear, location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .opacity(inQueue ? 0 : 1)
+            Color.white.opacity(inQueue ? 1 : 0)
+        }
+    }
+
+    /// Scrubber, transport and the AirPlay/queue row
+    @ViewBuilder
+    private func playerTransport(horizontalPadding: CGFloat, isCompact: Bool) -> some View {
+        progressSlider(horizontalPadding: horizontalPadding)
+            .padding(.top, 4)
+            .padding(.bottom, isCompact ? 8 : 12)
+
+        PlaybackControlsRow(
+            isPlaying: np.isPlaying,
+            hasPrevious: np.hasPrevious,
+            hasNext: np.hasNext,
+            onPrevious: { np.playPrevious() },
+            onPlayPause: { player.togglePlayPause() },
+            onNext: { np.playNext() },
+            onSkip: np.isPodcastEpisode ? { player.skip(by: $0) } : nil
+        )
+        .scaleEffect(isCompact ? 0.94 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.7), value: np.isPlaying)
+        .padding(.bottom, isCompact ? 2 : 8)
+
+        SecondaryActionsRow(
+            showQueue: $showQueue,
+            isRepeatOn: $np.isRepeatOn,
+            showsSpeed: np.isPodcastEpisode
+        )
+        .scaleEffect(isCompact ? 0.92 : 1)
+
+        Color.clear.frame(height: isCompact ? 2 : 8)
     }
 
     private var musicVideoContent: some View {
@@ -397,10 +419,8 @@ struct FullPlayerView: View {
                 showQueue: $showQueue,
                 isShuffleOn: $np.isShuffleOn,
                 isRepeatOn: $np.isRepeatOn,
-                editingProgress: $editingProgress,
-                isEditingSlider: $isEditingSlider,
                 pendingRoute: $pendingRoute,
-                progressSlider: { progressSlider(horizontalPadding: 32) },
+                morphNamespace: queueMorph,
                 isVideoMode: true
             )
             .frame(maxHeight: .infinity)
@@ -628,4 +648,19 @@ private struct LyricsEntryRow: View {
         .padding(.horizontal, horizontalPadding)
         .padding(.bottom, 8)
     }
+}
+
+// MARK: - Queue morph
+
+/// Ids for the player ⇄ queue morph
+enum QueueMorphID: Hashable {
+    case heroArtwork
+    case queueArtwork
+    case title
+    case actions
+}
+
+extension Animation {
+    /// Spring between Now Playing and the queue
+    static let playerQueueMorph = Animation.spring(response: 0.5, dampingFraction: 0.86)
 }

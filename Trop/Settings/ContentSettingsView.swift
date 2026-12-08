@@ -18,8 +18,13 @@ struct ContentSettingsView: View {
         List {
             Section {
                 SettingsToggleRow("Hide Explicit Content", icon: "eye.slash", isOn: $settings.hideExplicit)
+                SettingsNavigationRow("Blocked Songs & Artists", icon: "nosign") {
+                    BlockedContentView()
+                }
             } header: {
                 Text("Content Filtering")
+            } footer: {
+                Text("Blocked songs and artists are kept out of radio, autoplay, Quick Picks and Home.")
             }
 
             Section {

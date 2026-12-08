@@ -38,6 +38,13 @@ extension TropLibraryStore {
 
     func applyPlaylistSync(items: [ParsedPlaylist]) async throws -> Set<String> {
         let remoteIds = Set(items.map(\.browseId))
+        // Playlists deleted on YouTube Music; their folder, hidden flag and custom cover go too
+        let removedIds: [String] = remoteIds.isEmpty ? [] : try await db.read { db in
+            try String.fetchAll(db, sql: """
+                SELECT id FROM playlist WHERE is_auto_sync = 1 AND browse_id IS NOT NULL
+                AND browse_id NOT IN (\(DatabaseService.placeholders(count: remoteIds.count)))
+                """, arguments: StatementArguments(Array(remoteIds)))
+        }
         try await db.write { db in
             for item in items {
                 let existing = try PlaylistEntity.fetchOne(db, key: item.browseId)
@@ -65,6 +72,9 @@ extension TropLibraryStore {
                     AND browse_id NOT IN (\(DatabaseService.placeholders(count: remoteIds.count)))
                     """, arguments: StatementArguments(Array(remoteIds)))
             }
+        }
+        for id in removedIds {
+            LibraryOrganizer.perform { try await LibraryOrganizer.forget(playlistId: id) }
         }
         return remoteIds
     }

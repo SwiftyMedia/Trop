@@ -21,17 +21,18 @@ struct LyricsMenuSheet: View {
         @Bindable var settings = settings
 
         SheetChrome {
-            Group {
+            // VStack, not Group: Group modifiers apply per child and would add a close button to each
+            VStack(spacing: 14) {
                 actionGrid
 
                 MenuCard {
                         offsetRow
-                        Divider()
+                        MenuDivider()
                         Toggle(isOn: $settings.showIntervalIndicator) {
                             HStack(spacing: 14) {
                                 Image(systemName: "text.quote")
                                     .font(.system(size: 18))
-                                    .foregroundStyle(settings.accentColor)
+                                    .foregroundStyle(.primary)
                                     .frame(width: 26)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Show Interval Indicator")
@@ -47,13 +48,13 @@ struct LyricsMenuSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 12)
 
-                        Divider()
+                        MenuDivider()
 
                         Toggle(isOn: $settings.romanizeCurrentTrack) {
                             HStack(spacing: 14) {
                                 Image(systemName: "globe")
                                     .font(.system(size: 18))
-                                    .foregroundStyle(settings.accentColor)
+                                    .foregroundStyle(.primary)
                                     .frame(width: 26)
                                 Text("Romanize Current Track")
                                     .font(.body)
@@ -66,6 +67,11 @@ struct LyricsMenuSheet: View {
                 }
             }
             .navigationTitle("Lyrics")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SheetCloseButton { dismiss() }
+                }
+            }
         }
         .sheet(isPresented: $showOffsetEditor) {
             LyricsOffsetSheet()
@@ -86,39 +92,20 @@ struct LyricsMenuSheet: View {
     // MARK: - Actions (Edit / Refetch / Search / Copy)
 
     private var actionGrid: some View {
-        HStack(spacing: 1) {
-            actionButton(icon: "square.and.pencil", label: "Edit") {
+        SheetActionTiles {
+            SheetActionTile(icon: "square.and.pencil", label: "Edit") {
                 showEditSheet = true
             }
-            actionButton(icon: "arrow.triangle.2.circlepath", label: "Refetch") {
+            SheetActionTile(icon: "arrow.triangle.2.circlepath", label: "Refetch") {
                 refetchLyrics()
             }
-            actionButton(icon: "magnifyingglass", label: "Search") {
+            SheetActionTile(icon: "magnifyingglass", label: "Search") {
                 showSearchSheet = true
             }
-            actionButton(icon: "doc.on.doc", label: "Copy") {
+            SheetActionTile(icon: "doc.on.doc", label: "Copy") {
                 copyLyrics()
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private func actionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                Image(systemName: icon)
-                    .font(.system(size: 19, weight: .medium))
-                    .foregroundStyle(settings.accentColor)
-                Text(LocalizedStringKey(label))
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(Color(.secondarySystemGroupedBackground))
     }
 
     private func refetchLyrics() {
@@ -145,7 +132,7 @@ struct LyricsMenuSheet: View {
             HStack(spacing: 14) {
                 Image(systemName: "forward")
                     .font(.system(size: 18))
-                    .foregroundStyle(settings.accentColor)
+                    .foregroundStyle(.primary)
                     .frame(width: 26)
                 Text("Lyric Offset")
                     .font(.body)
@@ -304,7 +291,7 @@ struct LyricsOffsetSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    SheetCloseButton { dismiss() }
                 }
             }
         }
@@ -391,10 +378,10 @@ struct EditLyricsSheet: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancel") { dismiss() }
+                        SheetCloseButton { dismiss() }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Save") {
+                        Button(role: .confirm) {
                             Task {
                                 await LyricsService.shared.saveCustom(videoId: videoId, rawText: text, providerName: nil)
                             }

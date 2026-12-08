@@ -110,7 +110,15 @@ final class PlayerController {
     private var lastPublishedProgress: PublishedProgress?
     private var appliedAudioFilterChain: String?
     private var appliedGapless: Bool?
+    /// Loaded stream, for the crossfade tail
+    private(set) var currentStream: (videoId: String?, url: String)?
+    var audioFilterChain: String { appliedAudioFilterChain ?? "" }
     private var metalCommandQueue: MTLCommandQueue?
+    /// mpv `speed`, podcasts only; pitch is kept (`audio-pitch-correction`)
+    private(set) var playbackSpeed: Double = 1
+    static let podcastSpeeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let skipBackwardSeconds: TimeInterval = 15
+    static let skipForwardSeconds: TimeInterval = 30
 
     private struct PublishedProgress {
         let elapsed: TimeInterval
@@ -235,6 +243,7 @@ extension PlayerController {
         thumbnailUrl: String? = nil
     ) async {
         currentLoudnessDb = loudnessDb
+        CrossfadeController.shared.willLoad(videoId: videoId)
         guard let url = URL(string: url) else {
             Log.player.error("Invalid URL: \(url)")
             return
@@ -286,6 +295,7 @@ extension PlayerController {
             Log.player.info("mpv not ready yet, parking URL for deferred load")
             pendingURL = url.absoluteString
             pendingVideoId = videoId
+            currentStream = (videoId, url.absoluteString)
             return
         }
 
@@ -326,6 +336,7 @@ extension PlayerController {
             pendingVideoId = nil
             return
         }
+        currentStream = (videoId, url.absoluteString)
         if isNewSong {
             await PlaybackStateService.shared.stopTracking()
         }
@@ -342,6 +353,7 @@ extension PlayerController {
         // resume offsets) must not abort the timer mid-fade.
         if isUserAction {
             SleepTimerController.shared.noteUserInteraction()
+            CrossfadeController.shared.cancelFade(reason: "seek")
         }
         pendingSeek = (time, Date().addingTimeInterval(1.5))
         NowPlaying.shared.currentTime = time
@@ -354,6 +366,7 @@ extension PlayerController {
 
     func setPaused(_ paused: Bool) {
         SleepTimerController.shared.noteUserInteraction()
+        if paused { CrossfadeController.shared.cancelFade(reason: "pause") }
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         guard currentlyPaused != paused else {
@@ -374,9 +387,65 @@ extension PlayerController {
         setPaused(playState.value == .playing)
     }
 
+    /// Podcast ±15/30 s jump
+    func skip(by seconds: TimeInterval) {
+        let sample = playbackPosition()
+        var target = max(0, sample.pos + seconds)
+        // Stop short of the end rather than finish the episode
+        if sample.dur > 1 { target = min(target, sample.dur - 1) }
+        seek(to: target)
+        updateNowPlayingProgress()
+    }
+
+    /// Podcast speed; songs stay at 1×
+    func setPodcastSpeed(_ speed: Double) {
+        let clamped = min(3, max(0.5, speed))
+        SettingsStore.shared.podcastPlaybackSpeed = clamped
+        if NowPlaying.shared.isPodcastEpisode { applySpeed(clamped) }
+    }
+
+    /// Speed and lock-screen skip buttons for a song or an episode
+    func applyContentKind() {
+        let isEpisode = NowPlaying.shared.isPodcastEpisode
+        applySpeed(isEpisode ? SettingsStore.shared.podcastPlaybackSpeed : 1)
+        let center = MPRemoteCommandCenter.shared()
+        // iOS shows skip buttons instead of previous/next while these are on
+        center.skipForwardCommand.isEnabled = isEpisode
+        center.skipBackwardCommand.isEnabled = isEpisode
+        center.changePlaybackRateCommand.isEnabled = isEpisode
+    }
+
+    private func applySpeed(_ speed: Double) {
+        // nil until mpv starts; startMpv applies the content kind
+        guard let ok = withMpv({ mpv -> Bool in
+            var value = speed
+            return mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &value) >= 0
+        }) else { return }
+        guard ok else {
+            Log.player.error("Failed to set playback speed \(speed)")
+            return
+        }
+        guard playbackSpeed != speed else { return }
+        playbackSpeed = speed
+        updateNowPlayingProgress()
+    }
+
+    /// Saved volume times the crossfade gain
     func applyPlayerVolume() {
         let vol = SettingsStore.shared.playerVolume
-        setOutputVolume(vol)
+        setOutputVolume(vol * CrossfadeController.shared.mainVolumeFactor)
+    }
+
+    /// Reopens the audio output after the crossfade tail deactivated the session
+    func restartAudioOutput() {
+        assertAudioSession()
+        guard playState.value == .playing else { return }
+        let result = withMpv { mpv in
+            ["ao-reload"].withUnsafeCArg { mpv_command(mpv, $0) }
+        }
+        if let result, result < 0 {
+            Log.player.error("ao-reload failed: mpv error \(result)")
+        }
     }
 
     /// Sets mpv output volume without changing the user's saved volume setting.
@@ -394,7 +463,8 @@ extension PlayerController {
         let loudness = currentLoudnessDb
         let eqEnabled = settings.equalizerEnabled
         let eqGains = settings.equalizerGains
-        let gapless = settings.gaplessPlayback
+        // Crossfade needs the output kept open between songs
+        let gapless = settings.gaplessPlayback || settings.crossfadeSeconds > 0
         let norm = settings.audioNormalization
 
         let chain: String = {
@@ -478,6 +548,7 @@ extension PlayerController {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.applyPlaybackSettings()
+                self.applyContentKind()
                 if let url = self.pendingURL {
                     self.pendingURL = nil
                     Log.player.info("mpv ready: loading deferred URL \(url.prefix(80))")
@@ -527,7 +598,7 @@ extension PlayerController {
         }
     }
 
-    nonisolated private static func applyPostInitProperties(_ mpv: OpaquePointer) {
+    nonisolated static func applyPostInitProperties(_ mpv: OpaquePointer) {
         if let caPath = Bundle.main.path(forResource: "cacert", ofType: "pem") {
             mpv_set_property_string(mpv, "tls-ca-file", caPath)
             Log.player.info("mpv tls-ca-file set: \(caPath)")
@@ -610,6 +681,7 @@ extension PlayerController {
             NowPlaying.shared.isPlaying = actuallyPlaying
             self.currentVideoId = pendingVideoId
             self.pendingVideoId = nil
+            CrossfadeController.shared.didLoadFile(videoId: pendingVideoId)
             self.assertAudioSession()
             self.setNowPlayingMetadata()
             self.applyPendingResumeIfNeeded()
@@ -1516,7 +1588,7 @@ extension PlayerController {
         nowPlayingInfo[MPMediaItemPropertyTitle] = np.title
         nowPlayingInfo[MPMediaItemPropertyArtist] = np.artist
         nowPlayingInfo[MPMediaItemPropertyAlbumTitle] = np.albumTitle
-        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? 1 : 0
+        nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackRate] = np.isPlaying ? playbackSpeed : 0
         nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         nowPlayingInfo[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1
         if duration > 0 { nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration }
@@ -1531,7 +1603,7 @@ extension PlayerController {
         lastPublishedProgress = PublishedProgress(
             elapsed: elapsed,
             at: Date(),
-            rate: np.isPlaying ? 1 : 0,
+            rate: np.isPlaying ? playbackSpeed : 0,
             duration: duration,
             queueIndex: np.queueIndex,
             queueCount: np.queueSongs.count
@@ -1575,7 +1647,7 @@ extension PlayerController {
         np.duration = props.dur
         np.currentTime = props.pos
 
-        let rate: Double = np.isPlaying ? 1 : 0
+        let rate: Double = np.isPlaying ? playbackSpeed : 0
         let now = Date()
         if !force, let last = lastPublishedProgress,
            last.rate == rate,
@@ -1625,6 +1697,9 @@ extension PlayerController {
         center.nextTrackCommand.removeTarget(nil)
         center.previousTrackCommand.removeTarget(nil)
         center.changePlaybackPositionCommand.removeTarget(nil)
+        center.skipForwardCommand.removeTarget(nil)
+        center.skipBackwardCommand.removeTarget(nil)
+        center.changePlaybackRateCommand.removeTarget(nil)
 
         center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
@@ -1670,6 +1745,35 @@ extension PlayerController {
                 self?.seek(to: position)
                 self?.updateNowPlayingProgress()
             }
+            return .success
+        }
+
+        // Podcast-only; `applyContentKind` turns them on per track
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: Self.skipForwardSeconds)]
+        center.skipForwardCommand.isEnabled = false
+        center.skipForwardCommand.addTarget { [weak self] event in
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? Self.skipForwardSeconds
+            Log.player.info("REMOTE_COMMAND skipForward fired by=\(interval)")
+            Task { @MainActor [weak self] in self?.skip(by: interval) }
+            return .success
+        }
+
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: Self.skipBackwardSeconds)]
+        center.skipBackwardCommand.isEnabled = false
+        center.skipBackwardCommand.addTarget { [weak self] event in
+            let interval = (event as? MPSkipIntervalCommandEvent)?.interval ?? Self.skipBackwardSeconds
+            Log.player.info("REMOTE_COMMAND skipBackward fired by=\(interval)")
+            Task { @MainActor [weak self] in self?.skip(by: -interval) }
+            return .success
+        }
+
+        center.changePlaybackRateCommand.supportedPlaybackRates = Self.podcastSpeeds.map { NSNumber(value: $0) }
+        center.changePlaybackRateCommand.isEnabled = false
+        center.changePlaybackRateCommand.addTarget { [weak self] event in
+            guard let event = event as? MPChangePlaybackRateCommandEvent else { return .commandFailed }
+            let rate = Double(event.playbackRate)
+            Log.player.info("REMOTE_COMMAND changePlaybackRate fired to=\(rate)")
+            Task { @MainActor [weak self] in self?.setPodcastSpeed(rate) }
             return .success
         }
 

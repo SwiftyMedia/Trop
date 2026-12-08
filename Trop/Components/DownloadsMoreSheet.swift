@@ -24,7 +24,7 @@ struct DownloadsMoreSheet: View {
                     addToQueue()
                     dismiss()
                 }
-                Divider()
+                MenuDivider()
                 MenuRow(
                     icon: "trash",
                     title: "Remove All Downloads",

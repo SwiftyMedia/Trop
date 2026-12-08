@@ -36,6 +36,14 @@ struct VerticalEllipsis: View {
     }
 }
 
+/// The "E" badge before explicit songs' and albums' subtitles, sized and coloured by the surrounding font and style
+struct ExplicitBadgeView: View {
+    var body: some View {
+        Image(systemName: "e.square.fill")
+            .accessibilityLabel("Explicit")
+    }
+}
+
 /// Unified song row: artwork + title + artists • duration + overflow menu.
 /// Replaces AlbumSongRow, PlaylistSongRow, PodcastEpisodeRow, DownloadedSongRow
 /// and the song branch of YouTubeListItemView.
@@ -48,12 +56,15 @@ struct SongRowView: View {
 
     @State private var durations = DurationResolver()
     @State private var showSongMenu = false
+    @Environment(\.isRowSelectionActive) private var isRowSelectionActive
+    @Environment(\.isRowSelected) private var isRowSelected
 
     var body: some View {
         HStack(spacing: DesignTokens.rowSpacing) {
             AsyncImageView(url: song.thumbnailUrl)
                 .frame(width: artSize, height: artSize)
                 .clipShape(RoundedRectangle(cornerRadius: artRadius, style: .continuous))
+                .selectionDimmedArtwork(active: isRowSelectionActive, selected: isRowSelected)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title)
@@ -62,17 +73,25 @@ struct SongRowView: View {
                     .foregroundColor(.primary)
                     .lineLimit(1)
 
-                Text(song.subtitleLine(duration: durations.effectiveDuration(known: song.duration)))
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    if song.isExplicit {
+                        ExplicitBadgeView()
+                    }
+                    Text(song.subtitleLine(duration: durations.effectiveDuration(known: song.duration)))
+                        .lineLimit(1)
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
             }
 
             Spacer()
 
             HStack(spacing: 2) {
-                MoreButton {
-                    showSongMenu = true
+                if !isRowSelectionActive {
+                    MoreButton {
+                        showSongMenu = true
+                    }
+                    .transition(.opacity)
                 }
             }
             .sheet(isPresented: $showSongMenu) {

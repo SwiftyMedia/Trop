@@ -19,8 +19,10 @@ enum DetailRoute: Hashable, Identifiable {
         case .podcast(let browseId): return "podcast_\(browseId)"
         case .autoPlaylist(let route): return "autoPlaylist_\(String(describing: route))"
         case .history: return "history"
+        case .notifications: return "notifications"
         case .settings: return "settings"
         case .downloads: return "downloads"
+        case .playlistFolder(let id): return "playlistFolder_\(id)"
         }
     }
 
@@ -30,8 +32,10 @@ enum DetailRoute: Hashable, Identifiable {
     case podcast(browseId: String)
     case autoPlaylist(AutoPlaylistRoute)
     case history
+    case notifications
     case settings
     case downloads
+    case playlistFolder(id: String)
 }
 
 /// Shared view resolving a `DetailRoute` to its target destination view.
@@ -52,10 +56,14 @@ struct DetailRouteDestinationView: View {
             PlaylistDetailView(autoPlaylistRoute: autoRoute)
         case .history:
             HistoryScreenView()
+        case .notifications:
+            NotificationsView()
         case .settings:
             SettingsView()
         case .downloads:
             DownloadsView()
+        case .playlistFolder(let id):
+            PlaylistFolderView(folderId: id)
         }
     }
 }
@@ -68,6 +76,17 @@ enum AutoPlaylistRoute: Hashable {
 /// Dispatches a tapped `YTItem` to playback or a pushed detail route.
 /// Collapses the per-tab `handleItemTap`/`openItem` switches (Home/Search/Explore).
 enum YTItemRouter {
+    /// The page a tile opens, or nil for items that play instead
+    static func detailRoute(for item: YTItem) -> DetailRoute? {
+        switch item {
+        case .song, .episode: return nil
+        case .album(let a): return .album(browseId: a.browseId)
+        case .artist(let a): return .artist(browseId: a.browseId)
+        case .playlist(let p): return .playlist(playlistId: p.id)
+        case .podcast(let p): return .podcast(browseId: p.browseId)
+        }
+    }
+
     static func route(
         _ item: YTItem,
         playSong: (SongItem) -> Void,
@@ -78,14 +97,8 @@ enum YTItemRouter {
             playSong(s)
         case .episode(let e):
             playSong(e.toSongItem())
-        case .album(let a):
-            appendRoute(.album(browseId: a.browseId))
-        case .artist(let a):
-            appendRoute(.artist(browseId: a.browseId))
-        case .playlist(let p):
-            appendRoute(.playlist(playlistId: p.id))
-        case .podcast(let p):
-            appendRoute(.podcast(browseId: p.browseId))
+        case .album, .artist, .playlist, .podcast:
+            if let route = detailRoute(for: item) { appendRoute(route) }
         }
     }
 }

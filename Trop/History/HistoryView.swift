@@ -8,7 +8,6 @@
 import SwiftUI
 
 struct HistoryScreenView: View {
-    @Environment(SettingsStore.self) private var settings
     @State private var viewModel = HistoryView()
     @State private var isSelecting = false
     @State private var selectedEvents: Set<Event> = []
@@ -22,23 +21,31 @@ struct HistoryScreenView: View {
     }
 
     private var allDisplayableSongs: [SongItem] {
-        displayableSections.flatMap(\.entries).map { entry in
-            if let entity = entry.song {
-                return SongItem(entity: entity)
-            } else {
-                return SongItem(
-                    videoId: entry.event.songId,
-                    title: entry.event.songId,
-                    artists: [],
-                    album: nil,
-                    albumId: nil,
-                    duration: 0,
-                    thumbnailUrl: ArtworkURLs.fallback(for: entry.event.songId),
-                    isExplicit: false,
-                    playlistId: nil
-                )
-            }
+        displayableSections.flatMap(\.entries).map { Self.song(for: $0) }
+    }
+
+    /// Selected songs in list order
+    private var selectedSongs: [SongItem] {
+        displayableSections.flatMap(\.entries)
+            .filter { selectedEvents.contains($0.event) }
+            .map { Self.song(for: $0) }
+    }
+
+    private static func song(for entry: DatabaseService.HistoryEntry) -> SongItem {
+        if let entity = entry.song {
+            return SongItem(entity: entity)
         }
+        return SongItem(
+            videoId: entry.event.songId,
+            title: entry.event.songId,
+            artists: [],
+            album: nil,
+            albumId: nil,
+            duration: 0,
+            thumbnailUrl: ArtworkURLs.fallback(for: entry.event.songId),
+            isExplicit: false,
+            playlistId: nil
+        )
     }
 
     var body: some View {
@@ -64,16 +71,23 @@ struct HistoryScreenView: View {
             }
             .frame(maxHeight: .infinity)
         }
-        .navigationTitle("History")
+        .navigationTitle(isSelecting ? SelectionTitle.text(count: selectedEvents.count) : Text("History"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            toolbarContent
+            if isSelecting {
+                SelectionTopBarItems(selection: $selectedEvents, selectableIDs: allEvents, onDone: endSelecting)
+            }
         }
-        .navigationBarBackButtonHidden(isSelecting)
+        .songSelectionToolbar(
+            isSelecting: isSelecting,
+            songs: selectedSongs,
+            removeTitle: "Remove from History",
+            onRemove: deleteSelected,
+            onFinish: endSelecting
+        )
         .onChange(of: viewModel.source) { _, newSource in
             if isSelecting {
-                isSelecting = false
-                selectedEvents.removeAll()
+                endSelecting()
             }
             if newSource == .remote {
                 Task { await viewModel.loadRemote() }
@@ -82,44 +96,26 @@ struct HistoryScreenView: View {
         .task { await viewModel.load() }
     }
 
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        if viewModel.source == .local && !displayableSections.isEmpty {
-            if isSelecting {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button {
-                        isSelecting = false
-                        selectedEvents.removeAll()
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if selectedEvents.count == allEvents.count {
-                        Button("Deselect All") { selectedEvents.removeAll() }
-                    } else {
-                        Button("Select All") { selectedEvents = Set(allEvents) }
-                    }
-                }
-                if !selectedEvents.isEmpty {
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button(role: .destructive) {
-                            Task {
-                                await viewModel.deleteEvents(Array(selectedEvents))
-                                selectedEvents.removeAll()
-                                isSelecting = false
-                            }
-                        } label: {
-                            Image(systemName: "trash")
-                        }
-                    }
-                }
-            } else {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("Select") { isSelecting = true }
-                }
-            }
+    private func startSelecting() {
+        guard viewModel.source == .local, !displayableSections.isEmpty else { return }
+        withAnimation(SelectionAnimation.swap) {
+            selectedEvents.removeAll()
+            isSelecting = true
         }
+    }
+
+    private func endSelecting() {
+        withAnimation(SelectionAnimation.swap) {
+            isSelecting = false
+            selectedEvents.removeAll()
+        }
+    }
+
+    private func deleteSelected() {
+        let events = Array(selectedEvents)
+        endSelecting()
+        guard !events.isEmpty else { return }
+        Task { await viewModel.deleteEvents(events) }
     }
 
     // MARK: - Local
@@ -160,57 +156,29 @@ struct HistoryScreenView: View {
         }
         .listStyle(.plain)
         .miniPlayerTracksScroll()
+        .twoFingerSelection(
+            order: allEvents,
+            selection: $selectedEvents,
+            isSelecting: isSelecting,
+            onBegin: startSelecting
+        )
     }
 
     @ViewBuilder
     private func localRow(_ entry: DatabaseService.HistoryEntry) -> some View {
-        let song: SongItem = {
-            if let entity = entry.song {
-                return SongItem(entity: entity)
-            } else {
-                return SongItem(
-                    videoId: entry.event.songId,
-                    title: entry.event.songId,
-                    artists: [],
-                    album: nil,
-                    albumId: nil,
-                    duration: 0,
-                    thumbnailUrl: ArtworkURLs.fallback(for: entry.event.songId),
-                    isExplicit: false,
-                    playlistId: nil
-                )
-            }
-        }()
-        let allItems = allDisplayableSongs
-        let isSelected = selectedEvents.contains(entry.event)
-        HStack(spacing: 0) {
-            if isSelecting {
-                Button {
-                    if isSelected {
-                        selectedEvents.remove(entry.event)
-                    } else {
-                        selectedEvents.insert(entry.event)
-                    }
-                } label: {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.title3)
-                        .foregroundStyle(isSelected ? settings.accentColor : .secondary)
-                        .padding(.leading, 16)
-                        .padding(.trailing, 4)
-                }
-                .buttonStyle(.plain)
-            }
+        let song = Self.song(for: entry)
+        if isSelecting {
+            SelectableRow(
+                isSelected: selectedEvents.contains(entry.event),
+                onToggle: { selectedEvents.toggle(entry.event) },
+                content: { SongRowView(song: song, onTap: {}) }
+            )
+            .selectionRowFrame(entry.event)
+        } else {
             SongRowView(song: song, onTap: {
-                if isSelecting {
-                    if isSelected {
-                        selectedEvents.remove(entry.event)
-                    } else {
-                        selectedEvents.insert(entry.event)
-                    }
-                } else {
-                    PlaybackQueue.play(song, in: allItems, log: Log.historyView, context: "History play")
-                }
+                PlaybackQueue.play(song, in: allDisplayableSongs, log: Log.historyView, context: "History play")
             })
+            .selectionRowFrame(entry.event)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
                     Task { await viewModel.deleteEvents([entry.event]) }

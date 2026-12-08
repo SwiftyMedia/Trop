@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GRDB
 
 actor PersonalizationService {
     nonisolated static let shared = PersonalizationService()
@@ -14,21 +15,62 @@ actor PersonalizationService {
 
     private var enrichmentTasks: [Task<Void, Never>] = []
 
+    /// Today's Quick Picks, kept across launches; only pull to refresh deals new ones
+    private struct QuickPicksHand: Codable {
+        var day: String
+        var ids: [String]
+    }
+
+    private static let quickPicksHandKey = "personalization.quickPicksHand"
+
+    /// Today's Daily Discover, shared by overlapping Home loads so radios are fetched once
+    private var dailyDiscover: (day: String, task: Task<[SongItem], Never>)?
+
     // MARK: - Phase 1: Local sections (fast, load immediately)
+
+    func reshuffleQuickPicks() {
+        UserDefaults.standard.removeObject(forKey: Self.quickPicksHandKey)
+    }
 
     func buildQuickPicks(limit: Int = 12) async -> HomeSection {
         guard let songs = try? await db.fetchLikedSongs(), !songs.isEmpty else {
             return .quickPicks(items: [])
         }
-        let picked = songs.shuffled().prefix(max(limit, 1))
-        let initialItems = picked.toSongItems().map(YTItem.song)
-        let section = HomeSection.quickPicks(items: Array(initialItems))
+        let picked = await todaysQuickPicks(pool: songs, limit: max(limit, 1))
+        let section = HomeSection.quickPicks(items: picked.toSongItems().map(YTItem.song))
         let task = Task { [weak self] in
             guard let self else { return }
-            await self.enrichLikedSongs(songs: Array(picked))
+            await self.enrichLikedSongs(songs: picked)
         }
         recordEnrichment(task)
         return section
+    }
+
+    /// Stored, not re-dealt: the pool (most-played liked songs) shifts with every play
+    private func todaysQuickPicks(pool: [SongEntity], limit: Int) async -> [SongEntity] {
+        let day = SeededGenerator.dayKey()
+        var hand: [SongEntity] = []
+        if let data = UserDefaults.standard.data(forKey: Self.quickPicksHandKey),
+           let stored = try? JSONDecoder().decode(QuickPicksHand.self, from: data),
+           stored.day == day {
+            do {
+                // Read back by id: songs may have left the pool; unliked ones drop out
+                let rows = try await db.read { db in
+                    try SongEntity.filter(keys: stored.ids).filter(Column("liked") == true).fetchAll(db)
+                }
+                let byId = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                hand = stored.ids.compactMap { byId[$0] }
+            } catch {
+                Log.personalization.error("Quick Picks: reading today's songs failed: \(error)")
+            }
+        }
+        guard hand.count < limit else { return Array(hand.prefix(limit)) }
+        let held = Set(hand.map(\.id))
+        hand += pool.filter { !held.contains($0.id) }.shuffled().prefix(limit - hand.count)
+        if let data = try? JSONEncoder().encode(QuickPicksHand(day: day, ids: hand.map(\.id))) {
+            UserDefaults.standard.set(data, forKey: Self.quickPicksHandKey)
+        }
+        return hand
     }
 
     func buildKeepListening() async -> HomeSection {
@@ -125,31 +167,20 @@ actor PersonalizationService {
         }
     }
 
+    /// Built once per local day and saved; needs liked songs, not an account
     func buildDailyDiscover() async -> HomeSection {
-        guard await isLoggedIn() else { return .dailyDiscover(items: []) }
-        guard let likedSongs = try? await db.fetchLikedSongs(), !likedSongs.isEmpty else {
-            return .dailyDiscover(items: [])
+        let day = SeededGenerator.dayKey()
+        let task: Task<[SongItem], Never>
+        if let current = dailyDiscover, current.day == day {
+            task = current.task
+        } else {
+            task = Task { [weak self] in await self?.loadOrMixDailyDiscover(day: day) ?? [] }
+            dailyDiscover = (day, task)
         }
-
-        let seeds = likedSongs.shuffled().prefix(3)
-        var seenIds = Set<String>()
-        var discovered: [YTItem] = []
-
-        for song in seeds {
-            guard discovered.count < 10 else { break }
-            guard let radio = try? await fetchRadio(videoId: song.id),
-                  !radio.songs.isEmpty else { continue }
-            let related = radio.songs.map { YTItem.song($0) }
-            for item in related {
-                if let videoId = item.videoId, !seenIds.contains(videoId) {
-                    seenIds.insert(videoId)
-                    discovered.append(item)
-                }
-                if discovered.count >= 10 { break }
-            }
-        }
-
-        return .dailyDiscover(items: discovered)
+        let songs = await task.value
+        // Nothing yet (offline, no likes): retry on the next load
+        if songs.isEmpty, dailyDiscover?.task == task { dailyDiscover = nil }
+        return .dailyDiscover(items: songs.map(YTItem.song))
     }
 
     func buildSimilarRecommendations() async -> [HomeSection] {
@@ -161,8 +192,8 @@ actor PersonalizationService {
         var sections: [HomeSection] = []
         for artist in topArtists.prefix(3) {
             guard sections.count < 3 else { break }
-            guard let related = try? await innerTube.browse(browseId: artist.id),
-                  let items = parseRelatedItems(from: related), !items.isEmpty else { continue }
+            guard let page = try? await innerTube.browse(browseId: artist.id),
+                  let items = parseRelatedArtists(from: page, excluding: artist.id) else { continue }
             let title = String(
                 format: NSLocalizedString("Similar to %@", comment: "Similar artist section title"),
                 artist.name
@@ -345,7 +376,7 @@ actor PersonalizationService {
         let duration = DurationFormat.parseRendererDuration(renderer)
         return SongItem(
             videoId: vid, title: title, artists: artists, duration: duration,
-            thumbnailUrl: thumbnail, isExplicit: false, musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
+            thumbnailUrl: thumbnail, isExplicit: InnerTubeBadges.isExplicit(renderer), musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
     }
 
@@ -353,22 +384,145 @@ actor PersonalizationService {
         ArtistCredits.parse(runs: bylineRuns).map { YTArtist(name: $0.name, id: $0.browseId) }
     }
 
-    private func parseRelatedItems(from json: [String: Any]) -> [YTItem]? {
+    /// Artists from an artist page's "Fans might also like" shelf
+    private func parseRelatedArtists(from json: [String: Any], excluding artistId: String) -> [YTItem]? {
         guard let sections = BrowseLens.browseSections(json) else { return nil }
-
         var items: [YTItem] = []
+        var seen: Set<String> = [artistId]
         for section in sections {
-            guard let shelf = section["musicShelfRenderer"] as? [String: Any],
-                  let contents = shelf["contents"] as? [[String: Any]] else { continue }
-            for entry in contents {
-                if items.count >= 10 { break }
-                if let renderer = entry["musicResponsiveListItemRenderer"] as? [String: Any] {
-                    if let song = SongItem.from(renderer) {
-                        items.append(.song(song))
-                    }
-                }
+            guard let carousel = section["musicCarouselShelfRenderer"] as? [String: Any],
+                  let contents = carousel["contents"] as? [[String: Any]] else { continue }
+            for entry in contents where items.count < 10 {
+                guard let twoRow = entry["musicTwoRowItemRenderer"] as? [String: Any] else { continue }
+                let pageType = HomePageParser.extractPageType(twoRow)
+                guard pageType == "MUSIC_PAGE_TYPE_ARTIST" || pageType == "MUSIC_PAGE_TYPE_USER_CHANNEL",
+                      let artist = ArtistItem.from(twoRow),
+                      seen.insert(artist.browseId).inserted else { continue }
+                items.append(.artist(artist))
             }
         }
         return items.isEmpty ? nil : items
+    }
+}
+
+// MARK: - Daily Discover
+
+extension PersonalizationService {
+    private static let dailyDiscoverSize = 25
+    /// Below this many new songs, known ones top up the mix
+    private static let dailyDiscoverMinimum = 15
+    private static let dailyDiscoverSeedCount = 3
+    private static let dailyDiscoverPerArtist = 2
+
+    fileprivate struct DailyDiscoverMix: Codable {
+        let day: String
+        let songs: [SongItem]
+    }
+
+    private func loadOrMixDailyDiscover(day: String) async -> [SongItem] {
+        if let saved = loadDailyDiscover(), saved.day == day, !saved.songs.isEmpty {
+            return saved.songs
+        }
+        let songs = await mixDailyDiscover(day: day)
+        if !songs.isEmpty { saveDailyDiscover(DailyDiscoverMix(day: day, songs: songs)) }
+        return songs
+    }
+
+    /// Radios from three day-seeded picks of the most-played liked songs, interleaved so no seed dominates
+    fileprivate func mixDailyDiscover(day: String) async -> [SongItem] {
+        let favourites: [SongEntity]
+        let knownIds: Set<String>
+        do {
+            favourites = try await db.fetchLikedSongs()
+            let liked = try await db.fetchAllLikedSongs()
+            let recent = try await db.fetchRecentSongs(days: 14, limit: 500)
+            knownIds = Set(liked.map(\.id)).union(recent.map(\.id))
+        } catch {
+            Log.personalization.error("Daily Discover: reading the library failed: \(error)")
+            return []
+        }
+        guard !favourites.isEmpty else { return [] }
+
+        var generator = SeededGenerator(seed: "daily-discover-\(day)")
+        let seedIds = favourites.map(\.id).sorted()
+            .shuffled(using: &generator)
+            .prefix(Self.dailyDiscoverSeedCount)
+        let radios = await withTaskGroup(of: (Int, [SongItem]).self) { group in
+            for (index, seedId) in seedIds.enumerated() {
+                group.addTask { [weak self] in
+                    guard let self else { return (index, []) }
+                    do {
+                        return (index, try await self.fetchRadio(videoId: seedId).songs)
+                    } catch {
+                        Log.personalization.error("Daily Discover: radio for \(seedId) failed: \(error)")
+                        return (index, [])
+                    }
+                }
+            }
+            var byIndex: [Int: [SongItem]] = [:]
+            for await (index, songs) in group { byIndex[index] = songs }
+            return (0..<seedIds.count).map { byIndex[$0] ?? [] }
+        }
+        return Self.pickDailyDiscover(from: radios, seedIds: Set(seedIds), knownIds: knownIds)
+    }
+
+    /// Radios in turns; new songs first (not a seed, not liked, unplayed for two weeks, two per artist at most)
+    private static func pickDailyDiscover(
+        from radios: [[SongItem]],
+        seedIds: Set<String>,
+        knownIds: Set<String>
+    ) -> [SongItem] {
+        var fresh: [SongItem] = []
+        var known: [SongItem] = []
+        var seen = seedIds
+        var perArtist: [String: Int] = [:]
+        let longest = radios.map(\.count).max() ?? 0
+        for position in 0..<longest {
+            for radio in radios where position < radio.count {
+                let song = radio[position]
+                guard seen.insert(song.videoId).inserted else { continue }
+                if knownIds.contains(song.videoId) {
+                    known.append(song)
+                    continue
+                }
+                let artist = song.artists.first?.name.lowercased() ?? ""
+                if !artist.isEmpty {
+                    guard perArtist[artist, default: 0] < dailyDiscoverPerArtist else { continue }
+                    perArtist[artist, default: 0] += 1
+                }
+                fresh.append(song)
+            }
+        }
+        var mix = Array(fresh.prefix(dailyDiscoverSize))
+        if mix.count < dailyDiscoverMinimum {
+            mix += known.prefix(dailyDiscoverMinimum - mix.count)
+        }
+        return mix
+    }
+
+    private static var dailyDiscoverURL: URL? {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("daily-discover.json")
+    }
+
+    fileprivate func loadDailyDiscover() -> DailyDiscoverMix? {
+        guard let url = Self.dailyDiscoverURL, FileManager.default.fileExists(atPath: url.path) else {
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(DailyDiscoverMix.self, from: Data(contentsOf: url))
+        } catch {
+            Log.personalization.error("Daily Discover: reading the saved mix failed: \(error)")
+            return nil
+        }
+    }
+
+    fileprivate func saveDailyDiscover(_ mix: DailyDiscoverMix) {
+        guard let url = Self.dailyDiscoverURL else { return }
+        do {
+            try JSONEncoder().encode(mix).write(to: url, options: .atomic)
+        } catch {
+            Log.personalization.error("Daily Discover: saving the mix failed: \(error)")
+        }
     }
 }

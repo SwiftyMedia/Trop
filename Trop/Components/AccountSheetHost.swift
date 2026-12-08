@@ -143,7 +143,7 @@ struct LoginSheetHost: ViewModifier {
                         .ignoresSafeArea()
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
-                                Button("Cancel") { state.isLoginSheetPresented = false }
+                                SheetCloseButton { state.isLoginSheetPresented = false }
                             }
                         }
                 }

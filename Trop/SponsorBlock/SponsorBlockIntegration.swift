@@ -87,6 +87,16 @@ final class SponsorBlockIntegration {
         }
     }
 
+    /// Where the song effectively ends: the start of a skipped segment running to the end, otherwise the duration
+    func effectiveEnd(videoId: String, duration: Double) -> Double {
+        guard SponsorBlock.isEnabled, videoId == self.videoId, duration > 0 else { return duration }
+        let outroStart = segments
+            .filter { $0.end >= duration - 1 && $0.start < duration }
+            .map(\.start)
+            .min()
+        return outroStart ?? duration
+    }
+
     private func fetchTask(for videoId: String) -> Task<[Segment], Never> {
         if let task = fetchTasks[videoId] {
             return task

@@ -67,7 +67,7 @@ struct RadioOptionsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") { dismiss() }
+                    SheetCloseButton { dismiss() }
                 }
             }
         }
@@ -141,6 +141,6 @@ struct SimilarSongsView: View {
             videoId: song.videoId,
             options: RadioOptions(style: .similar, limit: 25, allowExplicit: true)
         ) else { return }
-        songs = radio.songs.filter { $0.videoId != song.videoId }
+        songs = BlockList.shared.filter(radio.songs.filter { $0.videoId != song.videoId })
     }
 }

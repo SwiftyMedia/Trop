@@ -10,6 +10,7 @@ import SwiftUI
 struct ExploreView: View {
     @State private var viewModel = ExploreViewModel()
     @ObservedObject private var router = AppRouter.shared
+    @Environment(SettingsStore.self) private var settings
 
     @State private var pendingRoute: DetailRoute?
 
@@ -18,18 +19,20 @@ struct ExploreView: View {
     var body: some View {
         NavigationStack(path: $router.explorePath) {
             VStack(spacing: 0) {
-                TabHeaderView(
-                    title: "Explore",
-                    accountIsLoggedIn: accountState.isLoggedIn,
-                    accountImageUrl: accountState.accountImageUrl,
-                    onHistory: { router.explorePath.append(DetailRoute.history) },
-                    onAccount: { router.explorePath.append(DetailRoute.settings) }
-                )
-
                 content
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Explore")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                TabRootToolbar(
+                    accountIsLoggedIn: accountState.isLoggedIn,
+                    accountImageUrl: accountState.accountImageUrl,
+                    onHistory: { router.explorePath.append(DetailRoute.history) },
+                    onNotifications: { router.explorePath.append(DetailRoute.notifications) },
+                    onAccount: { router.explorePath.append(DetailRoute.settings) }
+                )
+            }
             .detailRouteDestinations()
             .navigationDestination(for: MoodItem.self) { mood in
                 MoodDetailView(mood: mood)
@@ -41,6 +44,10 @@ struct ExploreView: View {
                 }
             }
             .onAppear { viewModel.load() }
+            // Charts and Trending are per country
+            .onChange(of: settings.contentCountry) { _, _ in
+                Task { await viewModel.refresh() }
+            }
             .task {
                 await accountState.restoreSession()
                 await accountState.fetchAccountInfo()
@@ -99,9 +106,19 @@ struct ExploreSectionsList: View {
     var sections: [ExploreSection]
     var pendingRoute: Binding<DetailRoute?>
 
+    /// Hide Explicit Content applied; a song or card shelf left empty is dropped
+    private var visibleSections: [ExploreSection] {
+        guard SettingsStore.shared.hideExplicit else { return sections }
+        return sections.compactMap { section in
+            var section = section
+            section.items.removeAll(where: \.isExplicit)
+            return section.kind != .moods && section.items.isEmpty ? nil : section
+        }
+    }
+
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 2) {
-            ForEach(sections) { section in
+            ForEach(visibleSections) { section in
                 switch section.kind {
                 case .rows:
                     songGrid(section)

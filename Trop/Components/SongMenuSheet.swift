@@ -12,7 +12,6 @@ struct SongMenuSheet: View {
     var onNavigate: ((DetailRoute) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.settingsStore) private var settings
     @ObservedObject private var downloadManager = DownloadManager.shared
     @ObservedObject private var likeStore = LikeStore.shared
 
@@ -28,6 +27,8 @@ struct SongMenuSheet: View {
     @State private var showShareDialog = false
     @State private var showComments = false
     @State private var isResolvingArtist = false
+    /// Played state when the song is a known podcast episode, else nil
+    @State private var isEpisodePlayed: Bool?
 
     private var isLiked: Bool {
         likeStore.isLiked(videoId: song.videoId)
@@ -44,8 +45,15 @@ struct SongMenuSheet: View {
                     ) {
                         Task { await likeStore.toggle(song: song) }
                     }
-                    Divider()
+                    MenuDivider()
                     downloadRow
+                    if let isEpisodePlayed {
+                        MenuDivider()
+                        MenuRow(
+                            icon: isEpisodePlayed ? "circle" : "checkmark.circle",
+                            title: isEpisodePlayed ? "Mark as Unplayed" : "Mark as Played"
+                        ) { togglePlayed(isEpisodePlayed) }
+                    }
                 }
                 MenuCard {
                     MenuRow(
@@ -53,24 +61,25 @@ struct SongMenuSheet: View {
                         title: "Play Next",
                         subtitle: "Add to the queue, next in line"
                     ) { playNext() }
-                    Divider()
+                    MenuDivider()
                     MenuRow(
                         icon: "list.bullet",
                         title: "Add to Queue",
                         subtitle: "Add to the end of the queue"
                     ) { addToQueue() }
-                    Divider()
+                    MenuDivider()
                     MenuRow(
                         icon: pin.isPinned ? "pin.fill" : "pin",
                         title: pin.isPinned ? "Unpin from Quick Picks" : "Pin to Quick Picks"
                     ) { Task { await pin.toggle(song: song) } }
+                    MenuDivider()
                     MenuRow(
                         icon: "music.mic",
                         title: "View Artist",
                         subtitle: song.artistNamesDisplay
                     ) { handleViewArtist() }
                     if let albumId = song.firstAlbumBrowseId {
-                        Divider()
+                        MenuDivider()
                         MenuRow(
                             icon: "record.circle",
                             title: "View Album",
@@ -84,7 +93,7 @@ struct SongMenuSheet: View {
                         title: "Comments",
                         subtitle: "Top & newest from YouTube"
                     ) { showComments = true }
-                    Divider()
+                    MenuDivider()
                     NavigationLink(value: Destination.details) {
                         MenuRowLabel(
                             icon: "info.circle",
@@ -93,7 +102,7 @@ struct SongMenuSheet: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    Divider()
+                    MenuDivider()
                     NavigationLink(value: Destination.similar) {
                         MenuRowLabel(
                             icon: "dot.radiowaves.left.and.right",
@@ -102,13 +111,14 @@ struct SongMenuSheet: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    Divider()
+                    MenuDivider()
                     MenuRow(
                         icon: "slider.horizontal.3",
                         title: "Customize Radio",
                         subtitle: "Style, size & explicit filter"
                     ) { showRadioOptions = true }
                 }
+                SongFeedbackCard(song: song, onDone: { dismiss() })
             }
             .navigationDestination(for: Destination.self) { dest in
                 switch dest {
@@ -165,62 +175,47 @@ struct SongMenuSheet: View {
         } message: {
             Text(song.title)
         }
-        .task { await pin.load(videoId: song.videoId) }
+        .task {
+            await pin.load(videoId: song.videoId)
+            if let played = await EpisodePlaybackStore.shared.playedState(videoId: song.videoId) {
+                isEpisodePlayed = played
+            } else if song.musicVideoType == NowPlaying.podcastEpisodeType {
+                isEpisodePlayed = false
+            }
+        }
+    }
+
+    private func togglePlayed(_ currentlyPlayed: Bool) {
+        let song = song
+        Task { await EpisodePlaybackStore.shared.setPlayed(!currentlyPlayed, episode: song) }
+        dismiss()
     }
 
     // MARK: - Header
 
     private var headerCard: some View {
-        HStack(spacing: 12) {
-            AsyncImageView(url: song.thumbnailUrl)
-                .frame(width: 48, height: 48)
-                .clipShape(RoundedRectangle(cornerRadius: 4))
-
-            VStack(alignment: .leading, spacing: 2) {
-                MarqueeText(
-                    text: song.title,
-                    font: .headline,
-                    frameHeight: 24,
-                    textColor: .primary
-                )
-                Text(song.artistNamesDisplay)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-
-            Spacer()
-        }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+        SheetHeader(
+            artworkURL: song.thumbnailUrl,
+            title: song.title,
+            subtitle: song.artistNamesDisplay,
+            onClose: { dismiss() }
         )
     }
 
     // MARK: - Action Grid
 
     private var actionGrid: some View {
-        HStack(spacing: 0) {
-            actionButton(icon: "dot.radiowaves.left.and.right", label: "Start Radio") {
+        SheetActionTiles {
+            SheetActionTile(icon: "dot.radiowaves.left.and.right", label: "Start Radio") {
                 startRadio()
             }
-            separator
-            actionButton(icon: "music.note.list", label: "Playlist") {
+            SheetActionTile(icon: "music.note.list", label: "Playlist") {
                 showPlaylistPicker = true
             }
-            separator
-            actionButton(icon: "square.and.arrow.up", label: "Share") {
+            SheetActionTile(icon: "square.and.arrow.up", label: "Share") {
                 showShareDialog = true
             }
         }
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    private var separator: some View {
-        Color(.separator)
-            .frame(width: 0.5, height: 28)
     }
 
     private var downloadRow: some View {
@@ -241,25 +236,6 @@ struct SongMenuSheet: View {
             }
         }
     }
-
-    private func actionButton(icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 20, weight: .medium))
-                    .foregroundStyle(settings.accentColor)
-                Text(LocalizedStringKey(label))
-                    .font(.caption)
-                    .foregroundStyle(.primary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - State
 
     // MARK: - Actions
 

@@ -89,6 +89,14 @@ enum YTItem {
         }
     }
 
+    var isExplicit: Bool {
+        switch self {
+        case .song(let s): return s.isExplicit
+        case .album(let a): return a.isExplicit
+        default: return false
+        }
+    }
+
     static func fromResponsiveListItem(_ renderer: [String: Any]) -> YTItem? {
         guard let flexColumns = renderer["flexColumns"] as? [[String: Any]], !flexColumns.isEmpty else { return nil }
 
@@ -181,7 +189,7 @@ enum YTItem {
                 year: year,
                 thumbnailUrl: thumbnailUrl,
                 playlistId: extractPlaylistId(renderer),
-                isExplicit: false
+                isExplicit: InnerTubeBadges.isExplicit(renderer)
             )
             return .album(albumItem)
 
@@ -250,7 +258,7 @@ enum YTItem {
                     year: nil,
                     thumbnailUrl: thumbnailUrl,
                     playlistId: nil,
-                    isExplicit: false
+                    isExplicit: InnerTubeBadges.isExplicit(renderer)
                 )
                 return .album(albumItem)
             }
@@ -364,7 +372,8 @@ struct SongItem: Codable, Hashable {
         let stats = extractItemStats(from: segments)
         return SongItem(
             videoId: videoId, title: title, artists: artists, album: album, albumId: albumId,
-            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: false, playlistId: playlistId,
+            duration: duration, thumbnailUrl: thumbnailUrl,
+            isExplicit: InnerTubeBadges.isExplicit(renderer), playlistId: playlistId,
             viewCount: stats.viewCount, year: stats.year, isVideo: stats.startsWithVideo ? true : nil,
             musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
@@ -406,7 +415,8 @@ struct SongItem: Codable, Hashable {
         let stats = extractItemStats(from: subSegments)
         return SongItem(
             videoId: videoId, title: title, artists: artists, album: album, albumId: albumId,
-            duration: duration, thumbnailUrl: thumbnailUrl, isExplicit: false, playlistId: playlistId,
+            duration: duration, thumbnailUrl: thumbnailUrl,
+            isExplicit: InnerTubeBadges.isExplicit(renderer), playlistId: playlistId,
             viewCount: stats.viewCount, year: stats.year, isVideo: stats.startsWithVideo ? true : nil,
             musicVideoType: VideoAvailability.rowMusicVideoType(renderer)
         )
@@ -432,7 +442,7 @@ struct AlbumItem {
             artists: [],
             thumbnailUrl: thumbnailUrl,
             playlistId: extractPlaylistId(renderer),
-            isExplicit: false
+            isExplicit: InnerTubeBadges.isExplicit(renderer)
         )
     }
 }
@@ -691,6 +701,24 @@ extension Sequence where Element == SongEntity {
     /// Maps stored songs to player items.
     func toSongItems() -> [SongItem] {
         map { SongItem(entity: $0) }
+    }
+}
+
+// MARK: - Badges
+
+/// Reads the explicit "E" badge YouTube Music attaches to item renderers
+enum InnerTubeBadges {
+    /// True when `badges` (list and queue rows) or `subtitleBadges` (two-row and top-result cards) hold the explicit badge
+    static func isExplicit(_ renderer: [String: Any]) -> Bool {
+        ["badges", "subtitleBadges"].contains { key in
+            (renderer[key] as? [[String: Any]])?.contains(where: isExplicitBadge) == true
+        }
+    }
+
+    private static func isExplicitBadge(_ badge: [String: Any]) -> Bool {
+        let inline = badge["musicInlineBadgeRenderer"] as? [String: Any]
+        let icon = inline?["icon"] as? [String: Any]
+        return icon?["iconType"] as? String == "MUSIC_EXPLICIT_BADGE"
     }
 }
 

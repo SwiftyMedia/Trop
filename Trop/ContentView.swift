@@ -15,6 +15,12 @@ struct ContentView: View {
     @State private var previousTab = SettingsStore.shared.defaultTab
     @State private var isExpanded = false
     @State private var scrollState = MiniPlayerScrollState()
+    private let selectionChrome = SelectionChromeState.shared
+
+    /// Hidden while a screen is multi-selecting so the selection toolbar gets the bottom edge (like Files)
+    private var showsMiniPlayer: Bool {
+        nowPlaying.isBarPresented && !selectionChrome.isSelecting
+    }
 
     var body: some View {
         tabBarWithAccessory
@@ -63,14 +69,14 @@ struct ContentView: View {
         if #available(iOS 26.1, *) {
             tabBar
                 .tabBarMinimizeBehavior(.never)
-                .tabViewBottomAccessory(isEnabled: nowPlaying.isBarPresented) {
+                .tabViewBottomAccessory(isEnabled: showsMiniPlayer) {
                     miniPlayerAccessory
                 }
         } else {
             tabBar
                 .tabBarMinimizeBehavior(.never)
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    if nowPlaying.isBarPresented {
+                    if showsMiniPlayer {
                         miniPlayerAccessory
                             .padding(.horizontal, 16)
                             .padding(.bottom, 8)
@@ -119,6 +125,7 @@ struct ContentView: View {
                 tabLabel("Explore", systemImage: "flame")
             }
 
+            // Plain tab, not `role: .search`, which splits Search into its own circle; four tabs read better as one bar
             Tab(value: 3) {
                 SearchView(onExitSearch: { selectedTab = previousTab })
             } label: {

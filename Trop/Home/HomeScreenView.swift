@@ -19,14 +19,6 @@ struct HomeScreenView: View {
     var body: some View {
         NavigationStack(path: $router.homePath) {
             VStack(spacing: 0) {
-                TabHeaderView(
-                    title: "Home",
-                    accountIsLoggedIn: accountState.isLoggedIn,
-                    accountImageUrl: accountState.accountImageUrl,
-                    onHistory: { router.homePath.append(DetailRoute.history) },
-                    onAccount: { router.homePath.append(DetailRoute.settings) }
-                )
-
                 if viewModel.isLoading {
                     Spacer()
                     ShimmerLoadingView()
@@ -38,7 +30,17 @@ struct HomeScreenView: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
-            .toolbar(.hidden, for: .navigationBar)
+            .navigationTitle("Home")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                TabRootToolbar(
+                    accountIsLoggedIn: accountState.isLoggedIn,
+                    accountImageUrl: accountState.accountImageUrl,
+                    onHistory: { router.homePath.append(DetailRoute.history) },
+                    onNotifications: { router.homePath.append(DetailRoute.notifications) },
+                    onAccount: { router.homePath.append(DetailRoute.settings) }
+                )
+            }
             .detailRouteDestinations()
             .onChange(of: pendingRoute) { _, route in
                 if let route {
@@ -104,7 +106,7 @@ struct HomeScreenView: View {
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
         .refreshable {
-            await viewModel.refresh()
+            await viewModel.refresh(reshufflingQuickPicks: true)
             await reloadSpeedDial()
             await SyncBridge.checkAndSyncIfStale()
         }
@@ -130,7 +132,7 @@ struct HomeScreenView: View {
             quickPicksSection(section)
         case .keepListening:
             mixedSection(section)
-        case .forgottenFavorites:
+        case .forgottenFavorites, .dailyDiscover:
             songsSection(section)
         case .homePageSection(let sectionData, _):
             if sectionData.isSongsOnly {

@@ -44,9 +44,10 @@ final class NowPlaying {
     var isRepeatOn = false
 
     var hasVideo: Bool = false
+    /// Podcast episode: gets the podcast speed and ±15/30 s controls
+    private(set) var isPodcastEpisode = false
     var isVideoMode: Bool = false
     var isVideoReady: Bool = false
-    var musicVideoType: String?
     /// The listener's Song/Video choice. Unlike `isVideoMode` (what the
     /// player shows right now) it survives track changes, so a queue of
     /// music videos keeps playing as video; only going back to the artwork
@@ -226,7 +227,12 @@ final class NowPlaying {
             lastManualSkipTime = Date()
             SleepTimerController.shared.noteUserInteraction()
         }
-        queueIndex += 1
+        // Auto-advance skips blocked songs; tapping Next doesn't
+        if automatic, let next = nextPlayableIndex(after: queueIndex) {
+            queueIndex = next
+        } else {
+            queueIndex += 1
+        }
         playCurrentSong(logContext: "playNext")
     }
 
@@ -284,6 +290,7 @@ final class NowPlaying {
         self.videoId = videoId
         self.hasVideo = false
         self.videoAvailabilityVideoId = nil
+        resolvePodcastEpisodeFlag(videoId: videoId)
         // In video mode the stage stays up (showing artwork) until the new
         // track's verdict decides between its video and the artwork player.
         if !prefersVideoMode { self.isVideoMode = false }
@@ -335,9 +342,7 @@ final class NowPlaying {
     func updateVideoAvailability(videoId: String? = nil, musicVideoType: String? = nil, hasVideo: Bool = false) {
         // A verdict for a track the listener already skipped past.
         if let videoId, videoId != self.videoId { return }
-        if let musicVideoType {
-            self.musicVideoType = musicVideoType
-        }
+        if musicVideoType == Self.podcastEpisodeType { setPodcastEpisode(true) }
         self.hasVideo = hasVideo
         videoAvailabilityVideoId = self.videoId
         if hasVideo {
@@ -403,10 +408,7 @@ final class NowPlaying {
             return
         }
         currentTime = duration
-        if let finishedId = videoId,
-           duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
-            Task { await EpisodePlaybackStore.shared.markPlayed(videoId: finishedId) }
-        }
+        markPlayedIfEpisode()
         // Sleep timer (end-of-track or mid-fade) wins over repeat / auto-advance.
         if SleepTimerController.shared.handleTrackEnded() {
             isPlaying = false
@@ -419,7 +421,7 @@ final class NowPlaying {
             repeatCurrent()
             return
         }
-        if hasNext {
+        if nextPlayableIndex(after: queueIndex) != nil {
             playNext(automatic: true)
         } else if SettingsStore.shared.autoplaySimilar, let endedVideoId = videoId {
             autoplaySimilar(from: endedVideoId)
@@ -438,7 +440,7 @@ final class NowPlaying {
         Task {
             do {
                 let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
-                let songs = radio.songs
+                let songs = BlockList.shared.filter(radio.songs)
                 guard !songs.isEmpty else {
                     isPlaying = false
                     return
@@ -490,6 +492,36 @@ final class NowPlaying {
         }
     }
 
+    static let podcastEpisodeType = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+
+    /// Long tracks and episodes save their position and count as played at the end
+    private var tracksEpisodeProgress: Bool {
+        duration >= 600 || isPodcastEpisode
+    }
+
+    private func markPlayedIfEpisode() {
+        guard let videoId, tracksEpisodeProgress else { return }
+        Task { await EpisodePlaybackStore.shared.markPlayed(videoId: videoId) }
+    }
+
+    /// Song until the row type or stored episode list says it's an episode
+    private func resolvePodcastEpisodeFlag(videoId: String) {
+        let isEpisodeRow = queueSongs.first { $0.videoId == videoId }?.musicVideoType == Self.podcastEpisodeType
+        setPodcastEpisode(isEpisodeRow)
+        guard !isEpisodeRow else { return }
+        Task {
+            guard await EpisodePlaybackStore.shared.isKnownEpisode(videoId: videoId),
+                  self.videoId == videoId else { return }
+            setPodcastEpisode(true)
+        }
+    }
+
+    private func setPodcastEpisode(_ value: Bool) {
+        guard isPodcastEpisode != value else { return }
+        isPodcastEpisode = value
+        PlayerController.shared.applyContentKind()
+    }
+
     static func artworkURL(for videoId: String) -> String {
         ArtworkURLs.fallback(for: videoId)
     }
@@ -523,15 +555,21 @@ final class NowPlaying {
 
     @MainActor
     private func timerTick() {
-        let sample = PlayerController.shared.playbackPosition()
-        if sample.dur > 0 {
-            PlayerController.shared.updateNowPlayingProgress(sample: sample, force: false)
-        } else {
-            currentTime = sample.pos
-            duration = sample.dur
+        let player = PlayerController.shared
+        let sample = player.playbackPosition()
+        // After a skip or crossfade advance, mpv reports the previous song until the new one loads
+        let isSampleStale = player.currentVideoId.map { $0 != videoId && player.pendingVideoId != videoId } ?? false
+        if !isSampleStale {
+            if sample.dur > 0 {
+                player.updateNowPlayingProgress(sample: sample, force: false)
+            } else {
+                currentTime = sample.pos
+                duration = sample.dur
+            }
         }
         SponsorBlockIntegration.shared.tick()
-        if let videoId, duration >= 600 || musicVideoType == "MUSIC_VIDEO_TYPE_PODCAST_EPISODE" {
+        CrossfadeController.shared.tick(position: sample.pos, duration: sample.dur)
+        if !isSampleStale, let videoId, tracksEpisodeProgress {
             let vid = videoId
             let pos = currentTime
             let dur = duration
@@ -553,6 +591,58 @@ final class NowPlaying {
             return
         }
         self.dominantColors = uiImage.extractDominantColors()
+    }
+}
+
+// MARK: - Queue helpers
+
+extension NowPlaying {
+    /// Advances early so the next song fades in over this one's end
+    func advanceForCrossfade() -> Bool {
+        guard !isResolvingNext, videoId != nil, nextPlayableIndex(after: queueIndex) != nil else { return false }
+        markPlayedIfEpisode()
+        playNext(automatic: true)
+        return true
+    }
+
+    /// Moves entries to play right after the current one, in order
+    func moveQueueEntriesNext(_ indices: Set<Int>) {
+        let picked = indices.filter { $0 != queueIndex && queueSongs.indices.contains($0) }.sorted()
+        guard !picked.isEmpty else { return }
+        let songs = picked.map { queueSongs[$0] }
+        let removedBefore = picked.filter { $0 < queueIndex }.count
+        for index in picked.reversed() { queueSongs.remove(at: index) }
+        queueIndex -= removedBefore
+        queueSongs.insert(contentsOf: songs, at: min(queueIndex + 1, queueSongs.count))
+        persistQueueState()
+    }
+
+    /// Removes entries, keeping the playing one
+    func removeQueueEntries(_ indices: Set<Int>) {
+        let picked = indices.filter { $0 != queueIndex && queueSongs.indices.contains($0) }.sorted(by: >)
+        guard !picked.isEmpty else { return }
+        let removedBefore = picked.filter { $0 < queueIndex }.count
+        for index in picked { queueSongs.remove(at: index) }
+        queueIndex -= removedBefore
+        persistQueueState()
+    }
+
+    /// Manual skip to an entry; doesn't wait out a resolve in flight, so the tap always lands
+    func playQueueEntry(at index: Int) {
+        guard queueSongs.indices.contains(index) else { return }
+        lastManualSkipTime = Date()
+        queueIndex = index
+        playCurrentSong(logContext: "playQueueEntry", manageResolvingFlag: false)
+    }
+
+    /// Next entry not on the block list
+    func nextPlayableIndex(after index: Int) -> Int? {
+        var candidate = index + 1
+        while queueSongs.indices.contains(candidate) {
+            if !BlockList.shared.isBlocked(queueSongs[candidate]) { return candidate }
+            candidate += 1
+        }
+        return nil
     }
 }
 

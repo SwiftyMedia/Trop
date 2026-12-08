@@ -43,6 +43,7 @@ struct YouTubeGridItemView: View {
                     .aspectRatio(1, contentMode: .fill)
                     .frame(width: artworkSize, height: artworkSize)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .detailZoomSource(YTItemRouter.detailRoute(for: item))
 
                 Text(item.title)
                     .font(.caption)
@@ -50,11 +51,16 @@ struct YouTubeGridItemView: View {
                     .foregroundColor(.primary)
                     .lineLimit(2)
 
-                if !subtitleText.isEmpty {
-                    Text(subtitleText)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                if !subtitleText.isEmpty || item.isExplicit {
+                    HStack(spacing: 3) {
+                        if item.isExplicit {
+                            ExplicitBadgeView()
+                        }
+                        Text(subtitleText)
+                            .lineLimit(1)
+                    }
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
                 }
             }
             .frame(width: artworkSize, height: 220, alignment: .top)
@@ -111,10 +117,15 @@ struct YouTubeListItemView: View {
                         .foregroundColor(.primary)
                         .lineLimit(1)
 
-                    Text(albumSubtitleText)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        if item.isExplicit {
+                            ExplicitBadgeView()
+                        }
+                        Text(albumSubtitleText)
+                            .lineLimit(1)
+                    }
+                    .font(.caption)
+                    .foregroundColor(.secondary)
                 }
 
                 Spacer()

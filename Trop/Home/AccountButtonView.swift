@@ -10,13 +10,14 @@ import SwiftUI
 struct AccountButtonView: View {
     var isLoggedIn: Bool
     var accountImageUrl: String?
+    var size: CGFloat = 28
     var onTap: () -> Void
 
     var body: some View {
         Button(action: onTap) {
             if isLoggedIn {
                 AsyncImageView(url: accountImageUrl)
-                    .frame(width: 28, height: 28)
+                    .frame(width: size, height: size)
                     .clipShape(Circle())
             } else {
                 fallback
@@ -28,7 +29,7 @@ struct AccountButtonView: View {
     private var fallback: some View {
         Circle()
             .fill(Color(.systemGray4))
-            .frame(width: 28, height: 28)
+            .frame(width: size, height: size)
             .overlay(
                 Text("T")
                     .font(.caption)

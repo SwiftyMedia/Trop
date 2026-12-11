@@ -25,12 +25,12 @@
       ],
       "versions": [
         {
-          "version": "0.0.6",
-          "buildVersion": "5",
-          "date": "2026-12-01T16:12:32Z",
-          "localizedDescription": "## What's Changed\n* Qol by @686udjie in https://github.com/SwiftyMedia/Trop/pull/32\n* feat: playlist reorder, watch history, search suggestions, artist shelves, and UI fixes by @686udjie in https://github.com/SwiftyMedia/Trop/pull/33\n\n\n**Full Changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.5...v0.0.6\n\n[Discord](https://discord.gg/QrMwZAfU97)",
-          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.6/Trop.ipa",
-          "size": 36160954,
+          "version": "0.0.7",
+          "buildVersion": "6",
+          "date": "2026-12-11T16:37:08Z",
+          "localizedDescription": "## What's Changed\n* Refactor Lyrics Service and View for Improved Caching and Performance by @686udjie in https://github.com/SwiftyMedia/Trop/pull/36\n\n\n**Full Changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.6...v0.0.7\n\n[Discord](https://discord.gg/QrMwZAfU97)",
+          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.7/Trop.ipa",
+          "size": 36868899,
           "minOSVersion": "26.0"
         }
       ]

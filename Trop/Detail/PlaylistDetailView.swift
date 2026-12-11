@@ -772,7 +772,7 @@ struct PlaylistDetailView: View {
                     .foregroundStyle(.tertiary)
             }
 
-            // Author row: avatar + name, clickable → artist detail
+            // Author row: avatar + name, clickable → artist detail, no chevron
             if let authorName = playlist.authorName {
                 Group {
                     if let authorId = playlist.authorBrowseId {
@@ -780,6 +780,7 @@ struct PlaylistDetailView: View {
                             authorRow(name: authorName, avatarUrl: playlist.authorAvatarUrl)
                         }
                         .buttonStyle(.plain)
+                        .navigationLinkIndicatorVisibility(.hidden)
                     } else {
                         authorRow(name: authorName, avatarUrl: playlist.authorAvatarUrl)
                     }

@@ -25,6 +25,7 @@ struct FullPlayerView: View {
     @State private var showLyrics = false
     @State private var showQueue = false
     @State private var isQueueSelecting = false
+    @State private var queueListFrame: CGRect = .zero
     @Namespace private var queueMorph
     @State private var pendingRoute: DetailRoute?
     @State private var showSongMenu = false
@@ -128,7 +129,8 @@ struct FullPlayerView: View {
                                 isRepeatOn: $np.isRepeatOn,
                                 pendingRoute: $pendingRoute,
                                 morphNamespace: queueMorph,
-                                onSelectingChange: { isQueueSelecting = $0 }
+                                onSelectingChange: { isQueueSelecting = $0 },
+                                onListFrameChange: { queueListFrame = $0 }
                             )
                         } else {
                             Color.clear.frame(height: isCompact ? 4 : 8)
@@ -251,23 +253,29 @@ struct FullPlayerView: View {
         }
     }
 
-    /// Swipe down anywhere to collapse. Vertical-dominant drags only.
+    /// Swipe down anywhere to collapse, except on the queue list, which only scrolls. Vertical-dominant drags only
     private var collapseDrag: some Gesture {
-        DragGesture(minimumDistance: 12)
+        DragGesture(minimumDistance: 12, coordinateSpace: .global)
             .onChanged { value in
                 guard !showLyrics,
+                      !startsOnQueueList(value),
                       value.translation.height > 0,
                       value.translation.height > abs(value.translation.width) else { return }
                 collapseOffset = value.translation.height
             }
             .onEnded { value in
                 defer { collapseOffset = 0 }
-                guard !showLyrics else { return }
+                guard !showLyrics, !startsOnQueueList(value) else { return }
                 let isVertical = value.translation.height > abs(value.translation.width)
                 if isVertical, value.translation.height > 140 {
                     onCollapse()
                 }
             }
+    }
+
+    /// The queue list shows in queue mode and under the video stage
+    private func startsOnQueueList(_ value: DragGesture.Value) -> Bool {
+        (showQueue || np.isVideoMode) && queueListFrame.contains(value.startLocation)
     }
 
     /// The lyric page closes only when the user drags the top grabber/footer.
@@ -421,7 +429,8 @@ struct FullPlayerView: View {
                 isRepeatOn: $np.isRepeatOn,
                 pendingRoute: $pendingRoute,
                 morphNamespace: queueMorph,
-                isVideoMode: true
+                isVideoMode: true,
+                onListFrameChange: { queueListFrame = $0 }
             )
             .frame(maxHeight: .infinity)
         }

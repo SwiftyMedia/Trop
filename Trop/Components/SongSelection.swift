@@ -48,40 +48,102 @@ extension Set {
 
 // MARK: - Rows
 
-/// Round check in front of a selectable row; fills with the accent and draws a checkmark when picked
-private struct SelectionCheckmark: View {
+/// Round check in front of a selectable row, done the way Aidoku does it: UIKit, with the checkmark always in place
+private struct SelectionCheckmark: UIViewRepresentable {
     @Environment(\.settingsStore) private var settings
     let isSelected: Bool
 
     private let diameter: CGFloat = 21
 
-    var body: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(Color(.systemGray3), lineWidth: 1.5)
-            // Fill appears instantly and only fades on deselect
-            Circle()
-                .fill(settings.accentColor)
-                .opacity(isSelected ? 1 : 0)
-                .animation(isSelected ? nil : .easeOut(duration: 0.12), value: isSelected)
-            ZStack {
-                if isSelected {
-                    Image(systemName: "checkmark")
-                        .resizable()
-                        .scaledToFit()
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.white)
-                        .frame(width: diameter * 2 / 3, height: diameter * 2 / 3)
-                        .transition(.asymmetric(
-                            insertion: AnyTransition(.symbolEffect(.drawOn)),
-                            removal: AnyTransition(.symbolEffect(.disappear))
-                        ))
-                }
-            }
-            .animation(.easeOut(duration: 0.25), value: isSelected)
+    func makeUIView(context: Context) -> SelectionCheckView {
+        let view = SelectionCheckView()
+        view.fillColor = UIColor(settings.accentColor)
+        view.setSelected(isSelected, animated: false)
+        return view
+    }
+
+    func updateUIView(_ view: SelectionCheckView, context: Context) {
+        view.fillColor = UIColor(settings.accentColor)
+        view.setSelected(isSelected, animated: true)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: SelectionCheckView, context: Context) -> CGSize? {
+        CGSize(width: diameter, height: diameter)
+    }
+}
+
+/// Grey ring when unpicked; picked fills with the accent at once and draws a white checkmark on
+/// Unpicking makes the checkmark disappear while the fill fades out
+final class SelectionCheckView: UIView {
+    private let ring = UIView()
+    private let fill = UIView()
+    private let checkmark = UIImageView(
+        image: UIImage(systemName: "checkmark", withConfiguration: UIImage.SymbolConfiguration(weight: .semibold))
+    )
+    private var isSelected = false
+
+    var fillColor: UIColor = .tintColor {
+        didSet { fill.backgroundColor = fillColor }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        ring.layer.borderColor = UIColor.systemGray3.cgColor
+        ring.layer.borderWidth = 1.5
+        fill.backgroundColor = fillColor
+        fill.isHidden = true
+        checkmark.tintColor = .white
+        checkmark.contentMode = .scaleAspectFit
+        checkmark.isHidden = true
+        // Starts drawn off, or the first draw-on doesn't animate
+        checkmark.addSymbolEffect(.disappear, animated: false)
+        [ring, fill, checkmark].forEach(addSubview)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        ring.frame = bounds
+        fill.frame = bounds
+        ring.layer.cornerRadius = bounds.width / 2
+        fill.layer.cornerRadius = bounds.width / 2
+        let side = bounds.width * 2 / 3
+        checkmark.frame = CGRect(x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side, height: side)
+    }
+
+    func setSelected(_ selected: Bool, animated: Bool) {
+        guard selected != isSelected else { return }
+        isSelected = selected
+        fill.layer.removeAllAnimations()
+        if selected {
+            fill.alpha = 1
+            fill.isHidden = false
+            checkmark.isHidden = false
+            checkmark.addSymbolEffect(.drawOn, animated: animated)
+            return
         }
-        .frame(width: diameter, height: diameter)
-        .accessibilityHidden(true)
+        checkmark.addSymbolEffect(.disappear, animated: animated)
+        guard animated else {
+            hideFill()
+            return
+        }
+        UIView.animate(withDuration: CATransaction.animationDuration() / 2) {
+            self.fill.alpha = 0
+        } completion: { finished in
+            if finished { self.hideFill() }
+        }
+    }
+
+    private func hideFill() {
+        checkmark.isHidden = true
+        fill.isHidden = true
+        fill.alpha = 1
     }
 }
 
@@ -101,8 +163,9 @@ extension View {
     }
 }
 
-/// Wraps a song row for selection: checkmark in front, and a tap anywhere toggles instead of playing
+/// Wraps a song row for selection: checkmark in front, a faint accent wash when picked, and a tap anywhere toggles instead of playing
 struct SelectableRow<Content: View>: View {
+    @Environment(\.settingsStore) private var settings
     let isSelected: Bool
     let onToggle: () -> Void
     @ViewBuilder var content: () -> Content
@@ -117,6 +180,8 @@ struct SelectableRow<Content: View>: View {
                 .environment(\.isRowSelected, isSelected)
                 .allowsHitTesting(false)
         }
+        .background(settings.accentColor.opacity(isSelected ? 0.15 : 0))
+        .animation(.easeOut(duration: 0.2), value: isSelected)
         .contentShape(Rectangle())
         .onTapGesture(perform: onToggle)
         .accessibilityElement(children: .combine)

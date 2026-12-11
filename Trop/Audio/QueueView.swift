@@ -22,6 +22,7 @@ struct QueueView: View {
     let morphNamespace: Namespace.ID
     var isVideoMode: Bool = false
     var onSelectingChange: ((Bool) -> Void)?
+    var onListFrameChange: ((CGRect) -> Void)?
 
     @State private var showSongMenu = false
     @State private var isScrolling = false
@@ -135,6 +136,7 @@ struct QueueView: View {
                 .onScrollPhaseChange { _, newPhase in
                     isScrolling = (newPhase == .tracking || newPhase == .interacting)
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onListFrameChange?($0) }
                 .twoFingerSelection(
                     order: queueEntries.map(\.index),
                     selection: $selection,

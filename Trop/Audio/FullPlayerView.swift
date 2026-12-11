@@ -490,7 +490,8 @@ struct FullPlayerView: View {
             )
         }
         .onTapGesture {
-            guard np.hasVideo else { return }
+            // Casting sends audio only, so there is no video to flip to
+            guard np.hasVideo, !CastController.shared.isCasting else { return }
             // Animate the whole flip: without it only the content
             // (animated on showQueue) faded.
             withAnimation(.easeInOut(duration: 0.35)) {

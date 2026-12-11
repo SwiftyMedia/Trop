@@ -356,7 +356,7 @@ final class NowPlaying {
     /// track's verdict is in: its video when it has one, otherwise the
     /// artwork player. The video itself attaches once the audio is loaded.
     func continueVideoModeIfPreferred() {
-        guard prefersVideoMode, let videoId, videoAvailabilityVideoId == videoId else { return }
+        guard prefersVideoMode, !CastController.shared.isCasting, let videoId, videoAvailabilityVideoId == videoId else { return }
         guard hasVideo else {
             if isVideoMode {
                 withAnimation(.easeInOut(duration: 0.35)) { isVideoMode = false }
@@ -558,7 +558,10 @@ final class NowPlaying {
         let player = PlayerController.shared
         let sample = player.playbackPosition()
         // After a skip or crossfade advance, mpv reports the previous song until the new one loads
-        let isSampleStale = player.currentVideoId.map { $0 != videoId && player.pendingVideoId != videoId } ?? false
+        let cast = CastController.shared
+        let isSampleStale = cast.isCasting
+            ? cast.remoteVideoId != videoId
+            : player.currentVideoId.map { $0 != videoId && player.pendingVideoId != videoId } ?? false
         if !isSampleStale {
             if sample.dur > 0 {
                 player.updateNowPlayingProgress(sample: sample, force: false)
@@ -568,7 +571,10 @@ final class NowPlaying {
             }
         }
         SponsorBlockIntegration.shared.tick()
-        CrossfadeController.shared.tick(position: sample.pos, duration: sample.dur)
+        // The Cast device plays its queued songs back to back, with no crossfade
+        if !cast.isCasting {
+            CrossfadeController.shared.tick(position: sample.pos, duration: sample.dur)
+        }
         if !isSampleStale, let videoId, tracksEpisodeProgress {
             let vid = videoId
             let pos = currentTime
@@ -636,6 +642,27 @@ extension NowPlaying {
     }
 
     /// Next entry not on the block list
+    /// Song after `videoId` while it's the current one, for queuing on a Cast device
+    func song(after videoId: String) -> SongItem? {
+        guard queueSongs.indices.contains(queueIndex), queueSongs[queueIndex].videoId == videoId,
+              let next = nextPlayableIndex(after: queueIndex) else { return nil }
+        return queueSongs[next]
+    }
+
+    /// The Cast device moved on to its queued song; show it without loading it again
+    func followCast(to videoId: String) {
+        let next = nextPlayableIndex(after: queueIndex).flatMap { queueSongs[$0].videoId == videoId ? $0 : nil }
+        guard let index = next ?? queueSongs.firstIndex(where: { $0.videoId == videoId }) else { return }
+        queueIndex = index
+        update(with: queueSongs[index])
+        persistQueueState()
+        PlayerController.shared.setNowPlayingMetadata()
+        Task {
+            await PlaybackStateService.shared.stopTracking()
+            await PlaybackStateService.shared.startTracking(videoId: videoId)
+        }
+    }
+
     func nextPlayableIndex(after index: Int) -> Int? {
         var candidate = index + 1
         while queueSongs.indices.contains(candidate) {

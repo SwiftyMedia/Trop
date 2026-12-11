@@ -105,6 +105,8 @@ final class PlayerController {
 
     let playState = CurrentValueSubject<State, Never>(.stopped)
     var pendingResumeAt: TimeInterval = 0
+    /// Where casting ended, so the next load starts there paused
+    var castHandBackAt: TimeInterval?
     var nowPlayingInfo = [String: Any]()
     private var pendingSeek: (target: TimeInterval, deadline: Date)?
     private var lastPublishedProgress: PublishedProgress?
@@ -148,7 +150,8 @@ final class PlayerController {
     /// Position and duration in one hop onto the mpv queue (the playback
     /// tick used to make three).
     func playbackPosition() -> (pos: TimeInterval, dur: TimeInterval) {
-        withMpv { mpv in
+        if CastController.shared.isCasting { return CastController.shared.position() }
+        return withMpv { mpv in
             var dur = Double(0)
             mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
             var pos = Double(0)
@@ -267,11 +270,19 @@ extension PlayerController {
         guard NowPlaying.shared.videoId == videoId else {
             return
         }
+        if CastController.shared.isCasting {
+            await playOnCast(url: url, videoId: videoId, duration: duration, startAt: skipStart)
+            return
+        }
+        // Casting ended on another song: load it paused where the device left off
+        let handBackAt = castHandBackAt
+        castHandBackAt = nil
+        let startsPaused = handBackAt != nil
 
         let prevVideoId = currentVideoId
         let isNewSong = prevVideoId != nil && videoId != prevVideoId
 
-        desiredPlaying = true
+        desiredPlaying = !startsPaused
         assertAudioSession()
         loadedMuxedURL = nil
         loadedVideoOnlyURL = nil
@@ -303,7 +314,7 @@ extension PlayerController {
         setVideoCrop(.none)
 
         pendingVideoId = videoId
-        let loadStart = skipStart > 0 ? Int(skipStart.rounded(.up)) : 0
+        let loadStart = handBackAt.map { Int($0) } ?? (skipStart > 0 ? Int(skipStart.rounded(.up)) : 0)
         var fileOptions: [String] = []
         if loadStart > 0 { fileOptions.append("start=\(loadStart)") }
         // Video mode carrying over with the next video already resolved:
@@ -325,7 +336,7 @@ extension PlayerController {
                 + "url=\(url.absoluteString.prefix(80))"
         )
         let cmdResult = withMpv { mpv -> Int32 in
-            mpv_set_property_string(mpv, "pause", "no")
+            mpv_set_property_string(mpv, "pause", startsPaused ? "yes" : "no")
             return loadArguments.withUnsafeCArg { mpv_command(mpv, $0) }
         } ?? -1
         if cmdResult != 0 {
@@ -341,9 +352,9 @@ extension PlayerController {
             await PlaybackStateService.shared.stopTracking()
         }
         if let videoId { await PlaybackStateService.shared.startTracking(videoId: videoId) }
-        playState.send(.playing)
-        NowPlaying.shared.isPlaying = true
-        NowPlaying.shared.currentTime = 0
+        playState.send(startsPaused ? .paused : .playing)
+        NowPlaying.shared.isPlaying = !startsPaused
+        NowPlaying.shared.currentTime = handBackAt ?? 0
         NowPlaying.shared.duration = max(0, duration ?? 0)
         setNowPlayingMetadata()
     }
@@ -357,6 +368,10 @@ extension PlayerController {
         }
         pendingSeek = (time, Date().addingTimeInterval(1.5))
         NowPlaying.shared.currentTime = time
+        if CastController.shared.isCasting {
+            CastController.shared.seek(to: time)
+            return
+        }
         withMpv { mpv in
             var val = time
             let result = mpv_set_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &val)
@@ -369,6 +384,13 @@ extension PlayerController {
         if paused { CrossfadeController.shared.cancelFade(reason: "pause") }
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
+        if CastController.shared.isCasting {
+            CastController.shared.setPaused(paused)
+            playState.send(paused ? .paused : .playing)
+            NowPlaying.shared.isPlaying = !paused
+            updateNowPlayingProgress()
+            return
+        }
         guard currentlyPaused != paused else {
             updateNowPlayingProgress()
             return
@@ -1118,7 +1140,7 @@ extension PlayerController {
     /// (`coolWarmVideo`).
     func warmVideoIfUseful() {
         let np = NowPlaying.shared
-        guard let videoId = np.videoId, np.isFullPlayerVisible, !np.isVideoMode, !np.prefersVideoMode,
+        guard !CastController.shared.isCasting, let videoId = np.videoId, np.isFullPlayerVisible, !np.isVideoMode, !np.prefersVideoMode,
               np.hasVideo, np.videoAvailabilityVideoId == videoId else { return }
         // The audio file must be loaded: a video track joins a loaded file.
         // (currentVideoId alone can't tell when the queue repeats a song.)

@@ -21,6 +21,7 @@ struct TropApp: App {
             DurationCache.persist(to: caches.appendingPathComponent("SwiftyTube/durations.json"))
         }
         PlayerController.registerRemoteControlSupport()
+        CastController.configure()
         observePlaybackSettings()
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
         Task { @MainActor in DiscordIntegration.shared.start() }

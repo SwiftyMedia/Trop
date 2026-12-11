@@ -28,6 +28,7 @@
 		14B578DF2FF20DCD006B3990 /* Nuke in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578DE2FF20DCC006B3990 /* Nuke */; };
 		14B578E52FF20DCF006B3990 /* Marquee in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578E42FF20DCF006B3990 /* Marquee */; };
 		14B578F32FF21002006B3990 /* SwiftyTube in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578F22FF21001006B3990 /* SwiftyTube */; };
+		14B579032FF30003006B3990 /* GoogleCastDynamic in Frameworks */ = {isa = PBXBuildFile; productRef = 14B579022FF30002006B3990 /* GoogleCastDynamic */; };
 		D15C00010000000000000001 /* discord_partner_sdk.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000001 /* discord_partner_sdk.xcframework */; };
 		D15C00030000000000000001 /* discord_partner_sdk.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = D15C00020000000000000001 /* discord_partner_sdk.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -106,6 +107,7 @@
 				14B578DF2FF20DCD006B3990 /* Nuke in Frameworks */,
 				14B578E52FF20DCF006B3990 /* Marquee in Frameworks */,
 				14B578F32FF21002006B3990 /* SwiftyTube in Frameworks */,
+				14B579032FF30003006B3990 /* GoogleCastDynamic in Frameworks */,
 				D15C00010000000000000001 /* discord_partner_sdk.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -182,6 +184,7 @@
 				14B578DE2FF20DCC006B3990 /* Nuke */,
 				14B578E42FF20DCF006B3990 /* Marquee */,
 				14B578F22FF21001006B3990 /* SwiftyTube */,
+				14B579022FF30002006B3990 /* GoogleCastDynamic */,
 			);
 			productName = Trop;
 			productReference = 14B5762F2FF190EF006B3990 /* Trop.app */;
@@ -218,6 +221,7 @@
 				14B578DD2FF20DCC006B3990 /* XCRemoteSwiftPackageReference "Nuke" */,
 				14B578E32FF20DCF006B3990 /* XCRemoteSwiftPackageReference "Marquee" */,
 				14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */,
+				14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 14B576302FF190EF006B3990 /* Products */;
@@ -543,6 +547,14 @@
 				version = 0.1.4;
 			};
 		};
+		14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/googlecast/google-cast-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 4.8.6;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -570,6 +582,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */;
 			productName = SwiftyTube;
+		};
+		14B579022FF30002006B3990 /* GoogleCastDynamic */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */;
+			productName = GoogleCastDynamic;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

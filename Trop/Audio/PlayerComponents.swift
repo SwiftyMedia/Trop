@@ -239,27 +239,88 @@ struct SecondaryActionsRow: View {
     }
 }
 
+/// Output button: a menu to play through AirPlay or on a Google Cast device
 struct PlayerAirPlayControl: View {
+    @State private var routePicker = AirPlayRoutePicker()
+    private var cast: CastController { .shared }
+
     var body: some View {
-        Button {} label: {
-            Image(systemName: "airplayaudio")
-                .font(.title3)
-                .foregroundStyle(.white.opacity(0.7))
-                .padding(10)
+        Menu {
+            Button {
+                routePicker.present()
+            } label: {
+                Label("AirPlay", systemImage: "airplayaudio")
+            }
+            Button {
+                CastController.shared.presentPicker()
+            } label: {
+                // Google's Cast icon, as shipped in the Cast SDK
+                Label {
+                    if let device = cast.deviceName { Text(device) } else { Text("Google Cast") }
+                } icon: {
+                    Image(cast.isCasting ? "GoogleCastConnected" : "GoogleCast")
+                }
+            }
+        } label: {
+            Group {
+                if cast.isCasting {
+                    Image("GoogleCastConnected")
+                        .frame(width: 24, height: 24)
+                } else {
+                    Image(systemName: "airplayaudio")
+                        .font(.title3)
+                }
+            }
+            .foregroundStyle(cast.isCasting ? .white : .white.opacity(0.7))
+            .padding(10)
+            .contentShape(Circle())
         }
-        .overlay(AirPlayButton())
-        .accessibilityLabel("AirPlay")
+        // The system picker needs a view on screen to present from
+        .background(AirPlayButton(picker: routePicker.view).allowsHitTesting(false))
+        .accessibilityLabel(cast.isCasting ? "Google Cast" : "AirPlay")
+    }
+}
+
+/// Holds an AVRoutePickerView so a menu item can open the AirPlay picker
+@MainActor
+final class AirPlayRoutePicker {
+    let view: AVRoutePickerView = {
+        let picker = AVRoutePickerView()
+        picker.tintColor = .clear
+        picker.activeTintColor = .clear
+        picker.prioritizesVideoDevices = false
+        return picker
+    }()
+
+    /// Taps the picker's own button, as AVRoutePickerView has no call to open it; waits for the menu to close first
+    func present() {
+        Task { @MainActor [view] in
+            try? await Task.sleep(for: .milliseconds(350))
+            guard let control = Self.firstControl(in: view) else {
+                Log.player.error("AirPlay picker has no button to tap")
+                return
+            }
+            // iOS 26 wires the picker to the primary action; older systems to touch up
+            let event: UIControl.Event = control.allControlEvents.contains(.primaryActionTriggered) ? .primaryActionTriggered : .touchUpInside
+            control.sendActions(for: event)
+        }
+    }
+
+    private static func firstControl(in view: UIView) -> UIControl? {
+        for subview in view.subviews {
+            if let control = subview as? UIControl { return control }
+            if let control = firstControl(in: subview) { return control }
+        }
+        return nil
     }
 }
 
 // MARK: - AirPlayButton
 struct AirPlayButton: UIViewRepresentable {
+    let picker: AVRoutePickerView
+
     func makeUIView(context: UIViewRepresentableContext<Self>) -> AVRoutePickerView {
-        let picker = AVRoutePickerView()
-        picker.tintColor = UIColor.clear
-        picker.activeTintColor = UIColor.clear
-        picker.prioritizesVideoDevices = false
-        return picker
+        picker
     }
 
     func updateUIView(_ uiView: AVRoutePickerView, context: UIViewRepresentableContext<Self>) {}

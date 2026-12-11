@@ -155,7 +155,6 @@ struct LibraryView: View {
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
                     onHistory: { router.libraryPath.append(DetailRoute.history) },
-                    onNotifications: { router.libraryPath.append(DetailRoute.notifications) },
                     onAccount: { router.libraryPath.append(DetailRoute.settings) },
                     avatarHasGlass: true
                 )

@@ -319,4 +319,10 @@ enum DatabaseMigrations {
             t.column("first_seen_at", .datetime).notNull()
         }
     }
+
+    static let v11: (Database) throws -> Void = logged("v11") { db in
+        // Notifications were removed, so their inbox and seen-release tables go too
+        try db.drop(table: "notification_item")
+        try db.drop(table: "known_release")
+    }
 }

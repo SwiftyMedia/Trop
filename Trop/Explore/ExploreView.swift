@@ -29,7 +29,6 @@ struct ExploreView: View {
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
                     onHistory: { router.explorePath.append(DetailRoute.history) },
-                    onNotifications: { router.explorePath.append(DetailRoute.notifications) },
                     onAccount: { router.explorePath.append(DetailRoute.settings) }
                 )
             }

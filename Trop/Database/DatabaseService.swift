@@ -79,6 +79,7 @@ actor DatabaseService {
         migrator.registerMigration("v8", migrate: DatabaseMigrations.v8)
         migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
         migrator.registerMigration("v10", migrate: DatabaseMigrations.v10)
+        migrator.registerMigration("v11", migrate: DatabaseMigrations.v11)
     }
 }
 

@@ -30,9 +30,6 @@ struct SettingsView: View {
                 SettingsNavigationRow("Downloads", icon: "arrow.down.circle") {
                     DownloadSettingsView()
                 }
-                SettingsNavigationRow("Notifications", icon: "bell") {
-                    NotificationSettingsView()
-                }
             } header: {
                 Text("Playback & Offline")
             }

@@ -19,7 +19,6 @@ enum DetailRoute: Hashable, Identifiable {
         case .podcast(let browseId): return "podcast_\(browseId)"
         case .autoPlaylist(let route): return "autoPlaylist_\(String(describing: route))"
         case .history: return "history"
-        case .notifications: return "notifications"
         case .settings: return "settings"
         case .downloads: return "downloads"
         case .playlistFolder(let id): return "playlistFolder_\(id)"
@@ -32,7 +31,6 @@ enum DetailRoute: Hashable, Identifiable {
     case podcast(browseId: String)
     case autoPlaylist(AutoPlaylistRoute)
     case history
-    case notifications
     case settings
     case downloads
     case playlistFolder(id: String)
@@ -56,8 +54,6 @@ struct DetailRouteDestinationView: View {
             PlaylistDetailView(autoPlaylistRoute: autoRoute)
         case .history:
             HistoryScreenView()
-        case .notifications:
-            NotificationsView()
         case .settings:
             SettingsView()
         case .downloads:

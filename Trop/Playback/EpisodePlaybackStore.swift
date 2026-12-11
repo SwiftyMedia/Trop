@@ -122,7 +122,7 @@ actor EpisodePlaybackStore {
         await storedEpisode(videoId)?.isPlayed ?? false
     }
 
-    /// True when the stored episode list (filled by podcast pages and the new-episode check) knows this id
+    /// True when the stored episode list (filled by podcast pages) knows this id
     func isKnownEpisode(videoId: String) async -> Bool {
         await storedEpisode(videoId) != nil
     }

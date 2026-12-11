@@ -43,7 +43,7 @@ final class PodcastDetailViewModel {
                 }
             }
 
-            // Only shows record episodes; the "New Episodes" feed would claim them and hide them from the show's check
+            // Only shows record episodes, so each is filed under its own show rather than the "New Episodes" feed
             guard PodcastEntity.isShow(browseId) else { return }
             let fresh = await EpisodePlaybackStore.shared.syncKnownEpisodes(
                 parsed.episodes, podcastId: browseId, podcastName: parsed.title

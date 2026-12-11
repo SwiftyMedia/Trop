@@ -37,7 +37,6 @@ struct HomeScreenView: View {
                     accountIsLoggedIn: accountState.isLoggedIn,
                     accountImageUrl: accountState.accountImageUrl,
                     onHistory: { router.homePath.append(DetailRoute.history) },
-                    onNotifications: { router.homePath.append(DetailRoute.notifications) },
                     onAccount: { router.homePath.append(DetailRoute.settings) }
                 )
             }

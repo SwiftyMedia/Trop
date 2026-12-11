@@ -19,7 +19,7 @@ final class AppRouter: ObservableObject {
     @Published var libraryPath = NavigationPath()
     @Published var explorePath = NavigationPath()
     @Published var searchPath = NavigationPath()
-    /// Starts on the default tab like ContentView, as a notification tapped at launch can route before ContentView appears
+    /// Starts on the default tab like ContentView, as a link opened at launch can route before ContentView appears
     @Published var selectedTabIndex = SettingsStore.shared.defaultTab
 
     /// Last route opened from an overlay; ContentView listens to collapse the player.

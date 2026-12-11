@@ -245,7 +245,7 @@ struct PlayerMenuSheet: View {
                 } else {
                     Image(systemName: "music.mic")
                         .font(.system(size: 18))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(settings.accentColor)
                         .frame(width: 26)
                 }
                 VStack(alignment: .leading, spacing: 2) {

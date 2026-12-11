@@ -341,16 +341,6 @@ final class SettingsStore {
         didSet { Self.defaults.set(autoDownloadNewEpisodes, forKey: Keys.autoDownloadNewEpisodes) }
     }
 
-    /// Posts a notification when a subscribed podcast has a new episode
-    var newEpisodeNotifications: Bool {
-        didSet { Self.defaults.set(newEpisodeNotifications, forKey: Keys.newEpisodeNotifications) }
-    }
-
-    /// Posts a notification when a followed artist has a new album or single
-    var newReleaseNotifications: Bool {
-        didSet { Self.defaults.set(newReleaseNotifications, forKey: Keys.newReleaseNotifications) }
-    }
-
     // MARK: - Library
 
     var libraryCollectionSort: LibraryCollectionSort {
@@ -415,8 +405,6 @@ final class SettingsStore {
         static let crossfadeSeconds = "settings.crossfadeSeconds"
         static let crossfadeKeepAlbumsGapless = "settings.crossfadeKeepAlbumsGapless"
         static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
-        static let newEpisodeNotifications = "settings.newEpisodeNotifications"
-        static let newReleaseNotifications = "settings.newReleaseNotifications"
         static let libraryCollectionSort = "settings.libraryCollectionSort"
         static let libraryGridColumns = "settings.libraryGridColumns"
         static let autoplaySimilar = "settings.autoplaySimilar"
@@ -513,8 +501,6 @@ final class SettingsStore {
         wifiOnlyDownloads = Self.load(Keys.wifiOnlyDownloads, default: false)
         autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
         autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)
-        newEpisodeNotifications = Self.load(Keys.newEpisodeNotifications, default: true)
-        newReleaseNotifications = Self.load(Keys.newReleaseNotifications, default: true)
         libraryCollectionSort = Self.loadEnum(Keys.libraryCollectionSort, default: .name)
         libraryGridColumns = min(3, max(2, Self.load(Keys.libraryGridColumns, default: 2)))
         syncArtists = Self.load(Keys.syncArtists, default: true)

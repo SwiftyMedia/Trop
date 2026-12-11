@@ -197,8 +197,7 @@ struct SongMenuSheet: View {
         SheetHeader(
             artworkURL: song.thumbnailUrl,
             title: song.title,
-            subtitle: song.artistNamesDisplay,
-            onClose: { dismiss() }
+            subtitle: song.artistNamesDisplay
         )
     }
 

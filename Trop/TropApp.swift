@@ -26,10 +26,6 @@ struct TropApp: App {
         Task { @MainActor in DiscordIntegration.shared.start() }
         Task(priority: .utility) { await LyricsService.shared.pruneStored() }
         Task { @MainActor in await BlockList.shared.load() }
-        // Not in a Task: refresh handler and notification delegate must be set before launch ends, or iOS drops what launched Trop
-        UpdateCheckService.registerBackgroundTask()
-        NotificationInbox.shared.start()
-        UpdateCheckService.shared.start()
         // Warm up the PoToken WebView early so the first song doesn't wait on it
         Task(priority: .utility) {
             try? await Task.sleep(for: .seconds(1))

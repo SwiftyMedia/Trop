@@ -83,8 +83,10 @@ struct MenuRow: View {
 }
 
 /// The label half of `MenuRow`, for rows embedded in a `NavigationLink`.
-/// Symbols are monochrome like system menus; destructive rows are red
+/// Symbols take the accent colour; destructive rows are red
 struct MenuRowLabel: View {
+    @Environment(\.settingsStore) private var settings
+
     static let iconWidth: CGFloat = 26
     /// Leading edge of the row text, used to inset separators
     static let textInset = DesignTokens.screenHPadding + iconWidth + DesignTokens.menuRowSpacing
@@ -98,7 +100,7 @@ struct MenuRowLabel: View {
         HStack(spacing: DesignTokens.menuRowSpacing) {
             Image(systemName: icon)
                 .font(.system(size: 18))
-                .foregroundStyle(destructive ? Color.red : Color.primary)
+                .foregroundStyle(destructive ? Color.red : settings.accentColor)
                 .frame(width: Self.iconWidth)
             VStack(alignment: .leading, spacing: 2) {
                 Text(LocalizedStringKey(title))
@@ -119,12 +121,11 @@ struct MenuRowLabel: View {
     }
 }
 
-/// Music/Podcasts-style sheet header: artwork, title and subtitle on the sheet (no card), plus a glass close button
+/// Music/Podcasts-style sheet header: artwork, title and subtitle on the sheet (no card); swipe down to close
 struct SheetHeader: View {
     let artworkURL: String?
     let title: String
     let subtitle: String
-    let onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -150,17 +151,6 @@ struct SheetHeader: View {
             }
 
             Spacer(minLength: 8)
-
-            Button(role: .close, action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 22, height: 22)
-            }
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .tint(.primary)
-            .accessibilityLabel("Close")
         }
         .padding(.horizontal, 4)
         .padding(.top, 4)
@@ -194,6 +184,8 @@ struct SheetActionTiles<Content: View>: View {
 
 /// One tile in `SheetActionTiles`
 struct SheetActionTile: View {
+    @Environment(\.settingsStore) private var settings
+
     let icon: String
     let label: String
     let action: () -> Void
@@ -203,6 +195,7 @@ struct SheetActionTile: View {
             VStack(spacing: 6) {
                 Image(systemName: icon)
                     .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(settings.accentColor)
                     .frame(height: 24)
                 Text(LocalizedStringKey(label))
                     .font(.caption.weight(.medium))

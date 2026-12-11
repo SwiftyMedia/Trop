@@ -32,7 +32,7 @@ struct LyricsMenuSheet: View {
                             HStack(spacing: 14) {
                                 Image(systemName: "text.quote")
                                     .font(.system(size: 18))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(settings.accentColor)
                                     .frame(width: 26)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("Show Interval Indicator")
@@ -54,7 +54,7 @@ struct LyricsMenuSheet: View {
                             HStack(spacing: 14) {
                                 Image(systemName: "globe")
                                     .font(.system(size: 18))
-                                    .foregroundStyle(.primary)
+                                    .foregroundStyle(settings.accentColor)
                                     .frame(width: 26)
                                 Text("Romanize Current Track")
                                     .font(.body)
@@ -132,7 +132,7 @@ struct LyricsMenuSheet: View {
             HStack(spacing: 14) {
                 Image(systemName: "forward")
                     .font(.system(size: 18))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(settings.accentColor)
                     .frame(width: 26)
                 Text("Lyric Offset")
                     .font(.body)

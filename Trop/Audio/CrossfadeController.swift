@@ -20,19 +20,31 @@ final class CrossfadeController {
     private static let rampInterval: TimeInterval = 0.05
     /// Extra wait for the next song before giving up
     private static let fadeTimeout: TimeInterval = 15
+    /// A smart fade can start this long before the end: its analysed part, plus time to analyse and prime
+    private static let analysisLead = TransitionAnalyzer.endingLength * 2
+    /// A smart fade hands over this early, so the next song is loaded and waiting when it has to start
+    private static let loadLead: TimeInterval = 2
 
     /// Main player gain (0…1) during a fade-in
     private var mainGain: Double = 1
     /// Multiplier for mpv's cubic `volume`
     var mainVolumeFactor: Double { Self.volumeFactor(forGain: mainGain) }
+    /// Main player speed while it eases into the next song's tempo
+    private var mainSpeed: Double = 1
+    /// Time from letting the held song go to hearing it, refined by each beat-matched fade
+    private var startDelay: TimeInterval = 0.04
+    private let analyzer = TransitionAnalyzer()
 
     private struct Plan {
         let videoId: String
         let nextVideoId: String
         let url: String
         let fade: TimeInterval
-        let fadeStart: TimeInterval
+        /// Where the tail takes over; a smart fade is first heard `loadLead` later
+        let handoff: TimeInterval
         let end: TimeInterval
+        var transition: SongTransition?
+        var tailSpeed: Double { transition?.outgoingSpeed ?? 1 }
     }
 
     private struct Prime {
@@ -40,6 +52,7 @@ final class CrossfadeController {
         let nextVideoId: String
         let url: String
         let start: TimeInterval
+        let speed: Double
         let token: Int
         var isLoaded = false
         /// Next song resolved, so it loads before the muted original ends
@@ -54,6 +67,15 @@ final class CrossfadeController {
         /// Set on file load; until then a repeat of the same video looks started
         var isIncomingLoaded = false
         var incomingStart: TimeInterval?
+        var transition: SongTransition?
+        /// Position at which the held song was let go, at its place in the transition
+        var releasedAt: TimeInterval?
+        var sync = Sync.unchecked
+    }
+
+    /// Whether the beats of both songs coincide
+    private enum Sync {
+        case unchecked, catchingUp, inStep
     }
 
     private enum Phase {
@@ -70,6 +92,7 @@ final class CrossfadeController {
     /// Song the fade was given up for (e.g. seeked past its start)
     private var skippedVideoId: String?
     private var triggerTask: Task<Void, Never>?
+    private var releaseTask: Task<Void, Never>?
     private var rampTimer: Timer?
 
     private init() {}
@@ -79,11 +102,13 @@ final class CrossfadeController {
     /// Called by NowPlaying's playback tick
     func tick(position: TimeInterval, duration: TimeInterval) {
         if case .fading = phase { return }
-        guard let plan = plan(duration: duration) else {
+        let plan = plan(position: position, duration: duration)
+        glideMainSpeed(towards: plan, position: position)
+        guard let plan else {
             cancelTrigger()
             return
         }
-        let lead = plan.fadeStart - position
+        let lead = plan.handoff - position
         if lead < -1 {
             // Seeked past the fade start: let it end normally
             skippedVideoId = plan.videoId
@@ -108,8 +133,14 @@ final class CrossfadeController {
     /// Called when the main player starts loading a song
     func willLoad(videoId: String?) {
         skippedVideoId = nil
-        guard case .fading(let fade) = phase, videoId != fade.incomingId else { return }
+        if case .fading(let fade) = phase, videoId == fade.incomingId { return }
         cancelFade(reason: "another song started")
+    }
+
+    /// Where the main player starts the song a smart fade is bringing in
+    func incomingStart(for videoId: String?) -> TimeInterval? {
+        guard case .fading(let fade) = phase, videoId == fade.incomingId else { return nil }
+        return fade.transition?.incomingStart
     }
 
     /// Called when the main player has opened a file
@@ -117,14 +148,17 @@ final class CrossfadeController {
         guard case .fading(var fade) = phase, videoId == fade.incomingId else { return }
         fade.isIncomingLoaded = true
         phase = .fading(fade)
+        if let transition = fade.transition { scheduleIncoming(transition) }
     }
 
     /// Ends a fade at once (pause, seek, another song)
     func cancelFade(reason: String) {
         cancelTrigger()
-        guard case .fading = phase else { return }
-        Log.crossfade.info("Fade cancelled: \(reason)")
-        finish()
+        if case .fading = phase {
+            Log.crossfade.info("Fade cancelled: \(reason)")
+            finish()
+        }
+        setMainSpeed(1)
     }
 
     private func cancelTrigger() {
@@ -134,7 +168,7 @@ final class CrossfadeController {
 
     // MARK: - Planning
 
-    private func plan(duration: TimeInterval) -> Plan? {
+    private func plan(position: TimeInterval, duration: TimeInterval) -> Plan? {
         let settings = SettingsStore.shared
         let fade = settings.crossfadeSeconds
         guard fade >= 1 else { return nil }
@@ -173,9 +207,32 @@ final class CrossfadeController {
 
         let end = SponsorBlockIntegration.shared.effectiveEnd(videoId: videoId, duration: duration)
         guard end >= fade * 2 + 10 else { return nil }
+        let nextVideoId = queue[nextIndex].videoId
+        if settings.crossfadeSmart, end - position <= Self.analysisLead,
+           let transition = smartTransition(from: stream.url, videoId: videoId, to: nextVideoId, end: end),
+           transition.start - Self.loadLead > position - 1 {
+            let handoff = transition.start - Self.loadLead
+            return Plan(
+                videoId: videoId, nextVideoId: nextVideoId, url: stream.url,
+                fade: transition.end - handoff, handoff: handoff, end: transition.end, transition: transition
+            )
+        }
         return Plan(
-            videoId: videoId, nextVideoId: queue[nextIndex].videoId, url: stream.url,
-            fade: fade, fadeStart: end - fade, end: end
+            videoId: videoId, nextVideoId: nextVideoId, url: stream.url,
+            fade: fade, handoff: end - fade, end: end
+        )
+    }
+
+    /// nil while the songs are still being analysed, and when neither could be
+    private func smartTransition(from url: String, videoId: String, to nextVideoId: String, end: TimeInterval) -> SongTransition? {
+        let settings = SettingsStore.shared
+        // Ask for both first, so they are analysed together
+        let ending = analyzer.ending(of: videoId, url: url, end: end)
+        let opening = analyzer.opening(of: nextVideoId)
+        guard case .finished(let outgoing) = ending, case .finished(let incoming) = opening else { return nil }
+        return SongTransition(
+            outgoing: outgoing, incoming: incoming,
+            songEnd: end, longest: settings.crossfadeSeconds, matchesBeats: settings.crossfadeMatchBeats
         )
     }
 
@@ -192,19 +249,20 @@ final class CrossfadeController {
         guard case .primed(let prime) = phase else { return false }
         // Reload only if the start moved a lot (SponsorBlock segments arrived)
         return prime.videoId == plan.videoId && prime.nextVideoId == plan.nextVideoId
-            && prime.url == plan.url && abs(prime.start - plan.fadeStart) < 3
+            && prime.url == plan.url && abs(prime.start - plan.handoff) < 3
+            && abs(prime.speed - plan.tailSpeed) < 0.0001
     }
 
     private func prime(_ plan: Plan) {
         token += 1
         let token = token
         phase = .primed(Prime(
-            videoId: plan.videoId, nextVideoId: plan.nextVideoId, url: plan.url, start: plan.fadeStart, token: token
+            videoId: plan.videoId, nextVideoId: plan.nextVideoId, url: plan.url,
+            start: plan.handoff, speed: plan.tailSpeed, token: token
         ))
-        Log.crossfade.info("Priming tail for \(plan.videoId) at \(Int(plan.fadeStart))s, fade \(Int(plan.fade))s")
+        Log.crossfade.info("Priming tail for \(plan.videoId) at \(Int(plan.handoff))s, fade \(Int(plan.fade))s")
         tail.load(
-            url: plan.url,
-            start: plan.fadeStart,
+            TailCue(url: plan.url, start: plan.handoff, speed: plan.tailSpeed),
             audioFilters: PlayerController.shared.audioFilterChain,
             volume: Self.mpvVolume(gain: 1),
             token: token
@@ -213,7 +271,10 @@ final class CrossfadeController {
         SponsorBlockIntegration.shared.warm(for: nextId)
         Task { [weak self] in
             do {
-                _ = try await PlaybackManager.shared.resolve(videoId: nextId)
+                // A downloaded song needs no stream, and has to fade in offline too
+                if await DownloadManager.shared.localURL(for: nextId) == nil {
+                    _ = try await PlaybackManager.shared.resolve(videoId: nextId)
+                }
             } catch {
                 Log.crossfade.notice("Resolving \(nextId) ahead of the fade failed: \(error.localizedDescription)")
                 return
@@ -231,14 +292,14 @@ final class CrossfadeController {
         guard case .primed(let prime) = phase else { return }
         let player = PlayerController.shared
         let sample = player.playbackPosition()
-        guard let plan = plan(duration: sample.dur), plan.videoId == prime.videoId else { return }
+        guard let plan = plan(position: sample.pos, duration: sample.dur), plan.videoId == prime.videoId else { return }
         guard prime.isLoaded, prime.isNextReady, plan.nextVideoId == prime.nextVideoId else {
             Log.crossfade.notice("Tail or next song not ready for \(plan.videoId); song ends without a fade")
             skippedVideoId = plan.videoId
             return
         }
         let position = sample.pos
-        guard position < plan.end - 2 else {
+        guard position < plan.transition?.start ?? plan.end - 2 else {
             skippedVideoId = plan.videoId
             return
         }
@@ -258,8 +319,12 @@ final class CrossfadeController {
             phase = .idle
             return
         }
+        setMainSpeed(1)
         Log.crossfade.info("Fading \(plan.videoId) → \(incomingId) over \(String(format: "%.1f", fade))s")
-        phase = .fading(Fade(incomingId: incomingId, end: plan.end, fade: fade, startedAt: Date()))
+        if let transition = plan.transition { Log.crossfade.info("Smart: \(transition.summary)") }
+        phase = .fading(Fade(
+            incomingId: incomingId, end: plan.end, fade: fade, startedAt: Date(), transition: plan.transition
+        ))
         startRamp()
     }
 
@@ -289,15 +354,27 @@ final class CrossfadeController {
 
         // Outgoing volume follows the time left, so a slow next song doesn't cut the end short
         let tailState = tail.playbackState()
-        let remaining = max(0, fade.end - (tailState.position ?? fade.end))
+        let outgoing = tailState.position ?? fade.end
+        let remaining = max(0, fade.end - outgoing)
         let tailDone = remaining <= 0.05 || tailState.isAtEnd
-        let outGain = tailDone ? 0 : sin(min(1, remaining / fade.fade) * .pi / 2)
+        var outGain = tailDone ? 0 : sin(min(1, remaining / fade.fade) * .pi / 2)
+        if let transition = fade.transition, !tailDone {
+            outGain = fade.releasedAt == nil ? 1 : transition.outgoingGain(at: outgoing)
+        }
         tail.setVolume(Self.mpvVolume(gain: outGain))
 
         // Incoming fades in from when it actually starts
         let player = PlayerController.shared
         var incomingDone = false
-        if fade.incomingStart == nil,
+        if let transition = fade.transition {
+            if fade.releasedAt != nil {
+                let incoming = player.audioPosition
+                mainGain = transition.incomingGain(at: incoming)
+                player.applyPlayerVolume()
+                incomingDone = incoming >= transition.incomingTime(at: fade.end)
+                if !tailDone { matchBeats(&fade, transition: transition) }
+            }
+        } else if fade.incomingStart == nil,
            fade.isIncomingLoaded,
            player.currentVideoId == fade.incomingId,
            player.playState.value == .playing {
@@ -320,12 +397,93 @@ final class CrossfadeController {
     private func finish() {
         rampTimer?.invalidate()
         rampTimer = nil
+        releaseTask?.cancel()
+        releaseTask = nil
         tail.pause()
+        if case .fading(let fade) = phase, fade.transition != nil, fade.isIncomingLoaded, fade.releasedAt == nil {
+            PlayerController.shared.setHeld(false)
+        }
         phase = .idle
         if mainGain != 1 {
             mainGain = 1
             PlayerController.shared.applyPlayerVolume()
         }
+    }
+
+    // MARK: - Smart fades
+
+    /// Holds the loaded song back, silent, until the outgoing one reaches the point where it comes in
+    private func scheduleIncoming(_ transition: SongTransition) {
+        guard case .fading(var fade) = phase else { return }
+        let player = PlayerController.shared
+        player.setHeld(true)
+        let speed = transition.outgoingSpeed
+        // The song already moved on a little while loading
+        let incoming = player.audioPosition
+        let lead = (incoming - transition.incomingTime(at: transition.start) - startDelay) * speed
+        guard let outgoing = tail.audioPosition(), let scheduled = transition.delayed(to: outgoing - lead) else {
+            Log.crossfade.notice("\(fade.incomingId) loaded after the fade; starting it at once")
+            finish()
+            return
+        }
+        fade.transition = scheduled
+        phase = .fading(fade)
+        let wait = (scheduled.start + lead - outgoing) / speed
+        Log.crossfade.info("Next song loaded; starts in \(String(format: "%.2f", wait))s")
+        releaseTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait), tolerance: .zero)
+            guard !Task.isCancelled, let self, case .fading(var fade) = self.phase else { return }
+            PlayerController.shared.setHeld(false)
+            fade.releasedAt = incoming
+            self.phase = .fading(fade)
+        }
+    }
+
+    /// Checks once that the beats coincide, and nudges the outgoing song's speed until they do. Both songs run on
+    /// one audio clock, so they stay in step from there
+    private func matchBeats(_ fade: inout Fade, transition: SongTransition) {
+        guard fade.sync != .inStep, let beat = transition.beatPeriod,
+              let releasedAt = fade.releasedAt, let outgoing = tail.audioPosition()
+        else { return }
+        let incoming = PlayerController.shared.audioPosition
+        // Wait until it is really playing
+        guard incoming > releasedAt + Self.rampInterval else { return }
+        let drift = incoming - transition.incomingTime(at: outgoing)
+        // Listeners notice 2.5% of a beat, or 6 ms in a fast one (Friberg and Sundberg, 1995)
+        var tolerance = max(0.006, 0.025 * beat)
+        if fade.sync == .catchingUp {
+            tolerance = 0.003
+        } else if abs(drift) < beat / 2 {
+            startDelay = min(0.2, max(0, startDelay - drift / 2))
+        }
+        let nudged = transition.outgoingSpeed * (drift > 0 ? 1.02 : 0.98)
+        // mpv can click when the speed comes this close to 1. More than half a beat isn't a timing error but a jump,
+        // such as a skipped SponsorBlock segment
+        let canNudge = [transition.outgoingSpeed, nudged].allSatisfy { abs($0 - 1) > 0.0025 } && abs(drift) < beat / 2
+        if abs(drift) > tolerance, canNudge {
+            fade.sync = .catchingUp
+            tail.setSpeed(nudged)
+        } else {
+            fade.sync = .inStep
+            tail.setSpeed(transition.outgoingSpeed)
+            Log.crossfade.info("Beats \(Int((drift * 1000).rounded())) ms apart")
+        }
+    }
+
+    /// Eases the main player into the next song's tempo ahead of the handoff, where the tail takes over
+    private func glideMainSpeed(towards plan: Plan?, position: TimeInterval) {
+        guard let plan, plan.tailSpeed != 1 else {
+            setMainSpeed(1)
+            return
+        }
+        let progress = 1 - (plan.handoff - position) / SongTransition.tempoGlide
+        setMainSpeed(1 + (plan.tailSpeed - 1) * min(1, max(0, progress)))
+    }
+
+    private func setMainSpeed(_ speed: Double) {
+        guard speed != mainSpeed else { return }
+        mainSpeed = speed
+        PlayerController.shared.setTransitionSpeed(speed)
     }
 
     // MARK: - Tail events
@@ -374,6 +532,12 @@ private enum TailEvent: Sendable {
     case wentIdle
 }
 
+private struct TailCue: Sendable {
+    let url: String
+    let start: TimeInterval
+    let speed: Double
+}
+
 /// The second mpv instance; mpv calls go through a serial queue, events are read on their own thread
 private final class CrossfadeTail: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.686udjie.Trop.crossfadeTail")
@@ -387,16 +551,18 @@ private final class CrossfadeTail: @unchecked Sendable {
         self.onEvent = onEvent
     }
 
-    /// Loads `url` paused at `start`
-    func load(url: String, start: TimeInterval, audioFilters: String, volume: Double, token: Int) {
+    /// Loads `cue` paused at its start
+    func load(_ cue: TailCue, audioFilters: String, volume: Double, token: Int) {
         queue.async { [weak self] in
             guard let self, let mpv = self.ensureHandle() else { return }
             self.pendingToken = token
             mpv_set_property_string(mpv, "pause", "yes")
             mpv_set_property_string(mpv, "af", audioFilters)
+            var rate = cue.speed
+            mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &rate)
             var vol = volume
             mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &vol)
-            let args = ["loadfile", url, "replace", "-1", "start=\(String(format: "%.3f", start))"]
+            let args = ["loadfile", cue.url, "replace", "-1", "start=\(String(format: "%.3f", cue.start))"]
             let result = args.withUnsafeCArg { mpv_command(mpv, $0) }
             if result < 0 {
                 Log.crossfade.error("Tail loadfile failed: mpv error \(result)")
@@ -429,6 +595,14 @@ private final class CrossfadeTail: @unchecked Sendable {
         }
     }
 
+    func setSpeed(_ speed: Double) {
+        queue.async { [weak self] in
+            guard let mpv = self?.handle else { return }
+            var rate = speed
+            mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &rate)
+        }
+    }
+
     /// Pauses with the file loaded so the output stays open
     func pause() {
         queue.async { [weak self] in
@@ -446,6 +620,15 @@ private final class CrossfadeTail: @unchecked Sendable {
             var eof = Int32(0)
             mpv_get_property(mpv, "eof-reached", MPV_FORMAT_FLAG, &eof)
             return (hasPosition ? position : nil, eof != 0)
+        }
+    }
+
+    /// Position of the sound being heard, finer than `time-pos`
+    func audioPosition() -> TimeInterval? {
+        queue.sync { () -> TimeInterval? in
+            guard let mpv = handle else { return nil }
+            var position = Double(0)
+            return mpv_get_property(mpv, "audio-pts", MPV_FORMAT_DOUBLE, &position) >= 0 ? position : nil
         }
     }
 

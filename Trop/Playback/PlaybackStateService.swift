@@ -22,11 +22,12 @@ actor PlaybackStateService {
 
     private init() {}
 
-    func startTracking(videoId: String) {
+    /// `resumedAt` is where a song whose stream broke off continues, so it doesn't count as a second play
+    func startTracking(videoId: String, resumedAt: TimeInterval = 0) {
         currentVideoId = videoId
         playbackStartTime = Date()
         isTracking = true
-        hasRecordedPlayback = false
+        hasRecordedPlayback = resumedAt >= historyDurationThreshold
         bankedPlayTimeMs = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
 

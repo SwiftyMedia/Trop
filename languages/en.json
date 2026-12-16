@@ -561,5 +561,9 @@
   "Your recent searches will appear here.": "Your recent searches will appear here.",
   "s": "s",
   "subscribers": "subscribers",
-  "Google Cast": "Google Cast"
+  "Google Cast": "Google Cast",
+  "Smart Transitions": "Smart Transitions",
+  "Match Beats": "Match Beats",
+  "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.": "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.",
+  "Match Beats brings songs of similar tempo into time with each other while they overlap.": "Match Beats brings songs of similar tempo into time with each other while they overlap."
 }

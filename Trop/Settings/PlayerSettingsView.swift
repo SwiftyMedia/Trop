@@ -35,6 +35,10 @@ struct PlayerSettingsView: View {
             Section {
                 CrossfadeSliderRow(seconds: $settings.crossfadeSeconds)
                 if settings.crossfadeSeconds > 0 {
+                    SettingsToggleRow("Smart Transitions", icon: "wand.and.stars", isOn: $settings.crossfadeSmart)
+                    if settings.crossfadeSmart {
+                        SettingsToggleRow("Match Beats", icon: "metronome", isOn: $settings.crossfadeMatchBeats)
+                    }
                     SettingsToggleRow(
                         "Keep Albums Gapless",
                         icon: "square.stack",
@@ -44,7 +48,15 @@ struct PlayerSettingsView: View {
             } header: {
                 Text("Crossfade")
             } footer: {
-                Text("Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album.")
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album.")
+                    if settings.crossfadeSeconds > 0 {
+                        Text("Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.")
+                        if settings.crossfadeSmart {
+                            Text("Match Beats brings songs of similar tempo into time with each other while they overlap.")
+                        }
+                    }
+                }
             }
 
             Section {

@@ -139,6 +139,14 @@ final class PlayerController {
         } ?? 0
     }
 
+    /// Position of the sound being heard, finer than `time-pos`
+    var audioPosition: TimeInterval {
+        withMpv { mpv -> TimeInterval? in
+            var val = Double(0)
+            return mpv_get_property(mpv, "audio-pts", MPV_FORMAT_DOUBLE, &val) >= 0 ? val : nil
+        }.flatMap { $0 } ?? currentTime
+    }
+
     var duration: TimeInterval {
         withMpv { mpv in
             var val = Double(0)
@@ -278,6 +286,8 @@ extension PlayerController {
         let handBackAt = castHandBackAt
         castHandBackAt = nil
         let startsPaused = handBackAt != nil
+        let streamResumeAt = NowPlaying.shared.streamResumeAt
+        let resumeAt = handBackAt ?? streamResumeAt
 
         let prevVideoId = currentVideoId
         let isNewSong = prevVideoId != nil && videoId != prevVideoId
@@ -314,9 +324,11 @@ extension PlayerController {
         setVideoCrop(.none)
 
         pendingVideoId = videoId
-        let loadStart = handBackAt.map { Int($0) } ?? (skipStart > 0 ? Int(skipStart.rounded(.up)) : 0)
+        let loadStart = resumeAt?.rounded(.down)
+            ?? CrossfadeController.shared.incomingStart(for: videoId)
+            ?? skipStart.rounded(.up)
         var fileOptions: [String] = []
-        if loadStart > 0 { fileOptions.append("start=\(loadStart)") }
+        if loadStart > 0 { fileOptions.append("start=\(String(format: "%.3f", loadStart))") }
         // Video mode carrying over with the next video already resolved:
         // load it as an external track of this file so picture and sound
         // start together, instead of attaching mid-song and seeking to sync
@@ -351,10 +363,12 @@ extension PlayerController {
         if isNewSong {
             await PlaybackStateService.shared.stopTracking()
         }
-        if let videoId { await PlaybackStateService.shared.startTracking(videoId: videoId) }
+        if let videoId {
+            await PlaybackStateService.shared.startTracking(videoId: videoId, resumedAt: streamResumeAt ?? 0)
+        }
         playState.send(startsPaused ? .paused : .playing)
         NowPlaying.shared.isPlaying = !startsPaused
-        NowPlaying.shared.currentTime = handBackAt ?? 0
+        NowPlaying.shared.currentTime = resumeAt ?? 0
         NowPlaying.shared.duration = max(0, duration ?? 0)
         setNowPlayingMetadata()
     }
@@ -391,6 +405,7 @@ extension PlayerController {
             updateNowPlayingProgress()
             return
         }
+        if !paused, NowPlaying.shared.restartIfUnloaded() { return }
         guard currentlyPaused != paused else {
             updateNowPlayingProgress()
             return
@@ -450,6 +465,24 @@ extension PlayerController {
         guard playbackSpeed != speed else { return }
         playbackSpeed = speed
         updateNowPlayingProgress()
+    }
+
+    /// Speed factor that matches tempos in a crossfade, on top of the listener's speed
+    func setTransitionSpeed(_ factor: Double) {
+        let speed = playbackSpeed * factor
+        withMpv { mpv in
+            var value = speed
+            let result = mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &value)
+            if result < 0 { Log.player.error("Failed to set transition speed: mpv error \(result)") }
+        }
+    }
+
+    /// Holds a loaded song back for a crossfade; the app still shows it as playing
+    func setHeld(_ held: Bool) {
+        withMpv { mpv in
+            var flag: Int32 = held ? 1 : 0
+            mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &flag)
+        }
     }
 
     /// Saved volume times the crossfade gain
@@ -701,6 +734,7 @@ extension PlayerController {
             Log.player.debug("TRANSITION FILE_LOADED videoId=\(pendingVideoId ?? "nil") playing=\(actuallyPlaying)")
             self.playState.send(actuallyPlaying ? .playing : .paused)
             NowPlaying.shared.isPlaying = actuallyPlaying
+            NowPlaying.shared.streamOpenedAt = Date()
             self.currentVideoId = pendingVideoId
             self.pendingVideoId = nil
             CrossfadeController.shared.didLoadFile(videoId: pendingVideoId)
@@ -800,17 +834,19 @@ extension PlayerController {
             Log.player.debug(
                 "TRANSITION END_FILE reason=\(reason.rawValue) isEof=\(isEof) isError=\(isError) stoppedVideoId=\(videoId ?? "nil")"
             )
-            if isError, videoId != nil {
+            // mpv reports a dropped connection as the end of the file too
+            let hasFailed = isError || (isEof && NowPlaying.shared.isCutOff(videoId: videoId))
+            if hasFailed, videoId != nil {
                 Task { await PlaybackStateService.shared.stopTracking() }
             }
-            if isEof {
-                self.playState.send(.stopped)
-                NowPlaying.shared.stopped(videoId: videoId, isEof: true)
-            } else if isError {
+            if hasFailed {
                 self.currentVideoId = nil
                 if let failedToOpenId, self.pendingVideoId == failedToOpenId { self.pendingVideoId = nil }
                 self.playState.send(.stopped)
                 NowPlaying.shared.stopped(videoId: videoId, isEof: false)
+            } else if isEof {
+                self.playState.send(.stopped)
+                NowPlaying.shared.stopped(videoId: videoId, isEof: true)
             } else {
                 Log.player.debug("END_FILE non-EOF ignored for auto-advance")
             }

@@ -90,7 +90,7 @@ actor PlaybackManager {
             return try await resolveAndPlayFromNetwork(videoId: videoId)
         }
         inflightPlays[videoId] = task
-        defer { inflightPlays.removeValue(forKey: videoId) }
+        defer { if inflightPlays[videoId] == task { inflightPlays.removeValue(forKey: videoId) } }
         return try await task.value
     }
 
@@ -131,6 +131,8 @@ actor PlaybackManager {
             loudnessDb: result.loudnessDb,
             thumbnailUrl: queueSong?.thumbnailUrl
         )
+        // Only lookups are left; a retry after a dead URL must start over, not join this play
+        inflightPlays.removeValue(forKey: videoId)
         await publishVideoAvailability(result: result, videoId: videoId, rowType: queueSong?.musicVideoType)
         await LyricsService.shared.refresh(videoId: videoId)
     }

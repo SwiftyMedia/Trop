@@ -234,6 +234,16 @@ final class SettingsStore {
         didSet { Self.defaults.set(crossfadeSeconds, forKey: Keys.crossfadeSeconds) }
     }
 
+    /// Places each crossfade by the songs' audio; `crossfadeSeconds` becomes its longest length
+    var crossfadeSmart: Bool {
+        didSet { Self.defaults.set(crossfadeSmart, forKey: Keys.crossfadeSmart) }
+    }
+
+    /// Lines up tempo and beats in smart crossfades
+    var crossfadeMatchBeats: Bool {
+        didSet { Self.defaults.set(crossfadeMatchBeats, forKey: Keys.crossfadeMatchBeats) }
+    }
+
     /// Plays consecutive tracks of the same album without a crossfade
     var crossfadeKeepAlbumsGapless: Bool {
         didSet { Self.defaults.set(crossfadeKeepAlbumsGapless, forKey: Keys.crossfadeKeepAlbumsGapless) }
@@ -403,6 +413,8 @@ final class SettingsStore {
         static let audioNormalization = "settings.audioNormalization"
         static let gaplessPlayback = "settings.gaplessPlayback"
         static let crossfadeSeconds = "settings.crossfadeSeconds"
+        static let crossfadeSmart = "settings.crossfadeSmart"
+        static let crossfadeMatchBeats = "settings.crossfadeMatchBeats"
         static let crossfadeKeepAlbumsGapless = "settings.crossfadeKeepAlbumsGapless"
         static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
         static let libraryCollectionSort = "settings.libraryCollectionSort"
@@ -478,6 +490,8 @@ final class SettingsStore {
         audioNormalization = Self.load(Keys.audioNormalization, default: false)
         gaplessPlayback = Self.load(Keys.gaplessPlayback, default: true)
         crossfadeSeconds = min(12, max(0, Self.load(Keys.crossfadeSeconds, default: 0 as Double)))
+        crossfadeSmart = Self.load(Keys.crossfadeSmart, default: false)
+        crossfadeMatchBeats = Self.load(Keys.crossfadeMatchBeats, default: true)
         crossfadeKeepAlbumsGapless = Self.load(Keys.crossfadeKeepAlbumsGapless, default: true)
         podcastPlaybackSpeed = min(3, max(0.5, Self.load(Keys.podcastPlaybackSpeed, default: 1 as Double)))
         autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)

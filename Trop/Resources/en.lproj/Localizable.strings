@@ -275,6 +275,8 @@
 "March" = "March";
 "Mark as Played" = "Mark as Played";
 "Mark as Unplayed" = "Mark as Unplayed";
+"Match Beats" = "Match Beats";
+"Match Beats brings songs of similar tempo into time with each other while they overlap." = "Match Beats brings songs of similar tempo into time with each other while they overlap.";
 "Maximum number of characters exceeded" = "Maximum number of characters exceeded";
 "May" = "May";
 "Medium" = "Medium";
@@ -453,6 +455,8 @@
 "Skips non-music parts of music videos, like talking intros, skits and long outros." = "Skips non-music parts of music videos, like talking intros, skits and long outros.";
 "Sleep" = "Sleep";
 "Sleep Timer" = "Sleep Timer";
+"Smart Transitions" = "Smart Transitions";
+"Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set." = "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.";
 "Solid" = "Solid";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";

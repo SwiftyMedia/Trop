@@ -268,9 +268,19 @@ final class SettingsStore {
         didSet { Self.defaults.set(crossfadeKeepAlbumsGapless, forKey: Keys.crossfadeKeepAlbumsGapless) }
     }
 
-    /// Playback speed for podcast episodes; songs always play at 1×
+    /// Playback speed for podcast episodes; songs use `songPlaybackSpeed`
     var podcastPlaybackSpeed: Double {
         didSet { Self.defaults.set(podcastPlaybackSpeed, forKey: Keys.podcastPlaybackSpeed) }
+    }
+
+    /// Playback speed for songs; the pitch stays unless `songPitch` moves it
+    var songPlaybackSpeed: Double {
+        didSet { Self.defaults.set(songPlaybackSpeed, forKey: Keys.songPlaybackSpeed) }
+    }
+
+    /// Song pitch shift in semitones; the tempo stays
+    var songPitch: Int {
+        didSet { Self.defaults.set(songPitch, forKey: Keys.songPitch) }
     }
 
     var autoplaySimilar: Bool {
@@ -435,6 +445,8 @@ final class SettingsStore {
         static let crossfadeSeconds = "settings.crossfadeSeconds"
         static let crossfadeKeepAlbumsGapless = "settings.crossfadeKeepAlbumsGapless"
         static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
+        static let songPlaybackSpeed = "settings.songPlaybackSpeed"
+        static let songPitch = "settings.songPitch"
         static let libraryCollectionSort = "settings.libraryCollectionSort"
         static let libraryGridColumns = "settings.libraryGridColumns"
         static let autoplaySimilar = "settings.autoplaySimilar"
@@ -508,6 +520,8 @@ final class SettingsStore {
         crossfadeSeconds = min(12, max(0, Self.load(Keys.crossfadeSeconds, default: 0 as Double)))
         crossfadeKeepAlbumsGapless = Self.load(Keys.crossfadeKeepAlbumsGapless, default: true)
         podcastPlaybackSpeed = min(3, max(0.5, Self.load(Keys.podcastPlaybackSpeed, default: 1 as Double)))
+        songPlaybackSpeed = min(2, max(0.5, Self.load(Keys.songPlaybackSpeed, default: 1 as Double)))
+        songPitch = min(12, max(-12, Self.load(Keys.songPitch, default: 0)))
         autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)
         persistQueue = Self.load(Keys.persistQueue, default: false)
         lastRadioStyle = Self.loadEnum(Keys.lastRadioStyle, default: .similar)

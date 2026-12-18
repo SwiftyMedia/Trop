@@ -29,6 +29,7 @@ struct PlayerMenuSheet: View {
     @State private var showArtistPicker = false
     @State private var showRadioOptions = false
     @State private var showSleepTimer = false
+    @State private var showSpeedPitch = false
     @State private var showShareDialog = false
     @State private var showComments = false
     @State private var isResolvingArtist = false
@@ -80,6 +81,15 @@ struct PlayerMenuSheet: View {
                         subtitle: "Style, size & explicit filter"
                     ) { showRadioOptions = true }
                     MenuDivider()
+                    // Episodes keep their own speed button in the player
+                    if !NowPlaying.shared.isPodcastEpisode {
+                        MenuRow(
+                            icon: "gauge.with.dots.needle.67percent",
+                            title: "Speed & Pitch",
+                            subtitle: SpeedPitchSheet.status(speed: settings.songPlaybackSpeed, pitch: settings.songPitch)
+                        ) { showSpeedPitch = true }
+                        MenuDivider()
+                    }
                     MenuRow(
                         icon: "moon.zzz",
                         title: "Sleep Timer",
@@ -122,6 +132,9 @@ struct PlayerMenuSheet: View {
         }
         .sheet(isPresented: $showSleepTimer) {
             SleepTimerSheet()
+        }
+        .sheet(isPresented: $showSpeedPitch) {
+            SpeedPitchSheet()
         }
         .sheet(isPresented: $showComments) {
             CommentsSheet(

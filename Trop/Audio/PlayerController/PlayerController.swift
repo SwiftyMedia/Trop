@@ -116,9 +116,12 @@ final class PlayerController {
     private(set) var currentStream: (videoId: String?, url: String)?
     var audioFilterChain: String { appliedAudioFilterChain ?? "" }
     private var metalCommandQueue: MTLCommandQueue?
-    /// mpv `speed`, podcasts only; pitch is kept (`audio-pitch-correction`)
+    /// mpv `speed`; pitch is kept (`audio-pitch-correction`)
     private(set) var playbackSpeed: Double = 1
     static let podcastSpeeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let songSpeedRange: ClosedRange<Double> = 0.5...2
+    static let songSpeedStep = 0.05
+    static let songPitchRange: ClosedRange<Int> = -12...12
     static let skipBackwardSeconds: TimeInterval = 15
     static let skipForwardSeconds: TimeInterval = 30
 
@@ -419,17 +422,35 @@ extension PlayerController {
         updateNowPlayingProgress()
     }
 
-    /// Podcast speed; songs stay at 1×
+    /// Podcast speed; songs have their own
     func setPodcastSpeed(_ speed: Double) {
         let clamped = min(3, max(0.5, speed))
         SettingsStore.shared.podcastPlaybackSpeed = clamped
         if NowPlaying.shared.isPodcastEpisode { applySpeed(clamped) }
     }
 
-    /// Speed and lock-screen skip buttons for a song or an episode
+    /// Song speed, snapped to the slider's step
+    func setSongSpeed(_ speed: Double) {
+        let range = Self.songSpeedRange
+        let snapped = (speed / Self.songSpeedStep).rounded() * Self.songSpeedStep
+        let clamped = min(range.upperBound, max(range.lowerBound, snapped))
+        SettingsStore.shared.songPlaybackSpeed = clamped
+        if !NowPlaying.shared.isPodcastEpisode { applySpeed(clamped) }
+    }
+
+    /// Song pitch in semitones; rebuilds the audio filters, so call it once per change rather than while dragging
+    func setSongPitch(_ semitones: Int) {
+        let range = Self.songPitchRange
+        SettingsStore.shared.songPitch = min(range.upperBound, max(range.lowerBound, semitones))
+        applyPlaybackSettings()
+    }
+
+    /// Speed, pitch and lock-screen skip buttons for a song or an episode
     func applyContentKind() {
         let isEpisode = NowPlaying.shared.isPodcastEpisode
-        applySpeed(isEpisode ? SettingsStore.shared.podcastPlaybackSpeed : 1)
+        let settings = SettingsStore.shared
+        applySpeed(isEpisode ? settings.podcastPlaybackSpeed : settings.songPlaybackSpeed)
+        applyPlaybackSettings()
         let center = MPRemoteCommandCenter.shared()
         // iOS shows skip buttons instead of previous/next while these are on
         center.skipForwardCommand.isEnabled = isEpisode
@@ -488,9 +509,12 @@ extension PlayerController {
         // Crossfade needs the output kept open between songs
         let gapless = settings.gaplessPlayback || settings.crossfadeSeconds > 0
         let norm = settings.audioNormalization
+        let pitch = NowPlaying.shared.isPodcastEpisode ? 0 : settings.songPitch
 
         let chain: String = {
             var filters: [String] = []
+            // First, so the equalizer's bands stay put
+            if pitch != 0 { filters.append(Self.pitchFilter(semitones: pitch)) }
             if eqEnabled {
                 let entries = zip(equalizerFrequencies, eqGains)
                     .map { "entry(\(Self.fmt($0.0)),\(Self.fmt($0.1)))" }
@@ -533,6 +557,16 @@ extension PlayerController {
     private static func fmt(_ value: Double) -> String {
         String(format: "%.4f", value)
     }
+
+    /// asetrate moves pitch and tempo together, atempo puts the tempo back; the fixed rate keeps the maths exact
+    private static func pitchFilter(semitones: Int) -> String {
+        let ratio = pow(2, Double(semitones) / 12)
+        let rate = 48000
+        let shifted = Int((Double(rate) * ratio).rounded())
+        // asetrate also scales timestamps, which would throw time-pos off after a seek or a mid-song change
+        let ptsScale = String(format: "%.6f", ratio)
+        return "format=srate=\(rate),lavfi=[asetrate=\(shifted),asetpts=PTS*\(ptsScale),aresample=\(rate),atempo=\(fmt(1 / ratio))]"
+    }
 }
 
 // MARK: - mpv lifecycle & event loop
@@ -569,7 +603,7 @@ extension PlayerController {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.applyPlaybackSettings()
+                // Also applies the audio filters
                 self.applyContentKind()
                 if let url = self.pendingURL {
                     self.pendingURL = nil

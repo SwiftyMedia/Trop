@@ -72,6 +72,9 @@
 "Cancel" = "Cancel";
 "Canvas" = "Canvas";
 "Center" = "Center";
+"Changes how fast songs play without changing their key." = "Changes how fast songs play without changing their key.";
+"Changes how fast songs play without changing their key. Crossfade is off until the speed is back to 1×." = "Changes how fast songs play without changing their key. Crossfade is off until the speed is back to 1×.";
+"Changes the key in semitones (12 is an octave) without changing the speed." = "Changes the key in semitones (12 is an octave) without changing the speed.";
 "Child abuse" = "Child abuse";
 "Choose from Photos" = "Choose from Photos";
 "Choose how the app follows your device appearance." = "Choose how the app follows your device appearance.";
@@ -185,6 +188,7 @@
 "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album." = "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album.";
 "Failed to report comment" = "Failed to report comment";
 "Fans Also Like" = "Fans Also Like";
+"Faster" = "Faster";
 "Featured" = "Featured";
 "Featured playlists" = "Featured playlists";
 "Featured playlists for you" = "Featured playlists for you";
@@ -217,6 +221,7 @@
 "Hide from Library" = "Hide from Library";
 "High" = "High";
 "High (128–192 kbps)" = "High (128–192 kbps)";
+"Higher" = "Higher";
 "Hip-Hop" = "Hip-Hop";
 "History" = "History";
 "Home" = "Home";
@@ -266,6 +271,7 @@
 "Long-press a playlist in your library and choose Organize to move it here." = "Long-press a playlist in your library and choose Organize to move it here.";
 "Loudness" = "Loudness";
 "Low" = "Low";
+"Lower" = "Lower";
 "Lyric Offset" = "Lyric Offset";
 "Lyrics" = "Lyrics";
 "Lyrics Alignment" = "Lyrics Alignment";
@@ -324,6 +330,7 @@
 "No similar tracks" = "No similar tracks";
 "No songs found" = "No songs found";
 "None" = "None";
+"Normal" = "Normal";
 "Not logged in" = "Not logged in";
 "Nothing Blocked" = "Nothing Blocked";
 "Nothing here" = "Nothing here";
@@ -344,6 +351,8 @@
 "Persist Queue" = "Persist Queue";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";
 "Pin to Quick Picks" = "Pin to Quick Picks";
+"Pitch" = "Pitch";
+"Pitch %@" = "Pitch %@";
 "Play" = "Play";
 "Play All" = "Play All";
 "Play Next" = "Play Next";
@@ -455,6 +464,7 @@
 "Skips non-music parts of music videos, like talking intros, skits and long outros." = "Skips non-music parts of music videos, like talking intros, skits and long outros.";
 "Sleep" = "Sleep";
 "Sleep Timer" = "Sleep Timer";
+"Slower" = "Slower";
 "Solid" = "Solid";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";
@@ -467,6 +477,8 @@
 "Sound" = "Sound";
 "Source" = "Source";
 "Spam or misleading" = "Spam or misleading";
+"Speed" = "Speed";
+"Speed & Pitch" = "Speed & Pitch";
 "Speed Dial" = "Speed Dial";
 "SponsorBlock" = "SponsorBlock";
 "Spotify Canvas" = "Spotify Canvas";

@@ -72,6 +72,9 @@
 "Cancel" = "取消";
 "Canvas" = "画布";
 "Center" = "居中";
+"Changes how fast songs play without changing their key." = "改变歌曲的播放速度，音调不变。";
+"Changes how fast songs play without changing their key. Crossfade is off until the speed is back to 1×." = "改变歌曲的播放速度，音调不变。速度恢复为 1× 前不会交叉渐变。";
+"Changes the key in semitones (12 is an octave) without changing the speed." = "以半音为单位改变音调（12 个半音为一个八度），速度不变。";
 "Child abuse" = "儿童虐待";
 "Choose from Photos" = "从照片中选取";
 "Choose how the app follows your device appearance." = "选择应用如何跟随设备外观。";
@@ -185,6 +188,7 @@
 "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album." = "每首歌曲会渐变过渡到下一首。“专辑保持无缝”会跳过同一专辑内歌曲之间的渐变。";
 "Failed to report comment" = "未能报告评论";
 "Fans Also Like" = "喜欢这些的用户也喜欢";
+"Faster" = "加快";
 "Featured" = "精选";
 "Featured playlists" = "精选歌单";
 "Featured playlists for you" = "为你推荐的精选歌单";
@@ -217,6 +221,7 @@
 "Hide from Library" = "从资料库中隐藏";
 "High" = "高";
 "High (128–192 kbps)" = "高（128–192 kbps）";
+"Higher" = "升高";
 "Hip-Hop" = "嘻哈";
 "History" = "历史记录";
 "Home" = "主页";
@@ -266,6 +271,7 @@
 "Long-press a playlist in your library and choose Organize to move it here." = "在资料库中长按播放列表并选择“整理”，即可将其移到这里。";
 "Loudness" = "响度";
 "Low" = "低";
+"Lower" = "降低";
 "Lyric Offset" = "歌词偏移";
 "Lyrics" = "歌词";
 "Lyrics Alignment" = "歌词对齐";
@@ -324,6 +330,7 @@
 "No similar tracks" = "没有相似歌曲";
 "No songs found" = "未找到歌曲";
 "None" = "无";
+"Normal" = "正常";
 "Not logged in" = "未登录";
 "Nothing Blocked" = "没有屏蔽内容";
 "Nothing here" = "这里没有内容";
@@ -344,6 +351,8 @@
 "Persist Queue" = "保持队列";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "重新打开应用时恢复队列、随机播放和循环状态。";
 "Pin to Quick Picks" = "置顶到快捷精选";
+"Pitch" = "音高";
+"Pitch %@" = "音高 %@";
 "Play" = "播放";
 "Play All" = "全部播放";
 "Play Next" = "下一首播放";
@@ -455,6 +464,7 @@
 "Skips non-music parts of music videos, like talking intros, skits and long outros." = "跳过音乐视频中的非音乐部分，例如聊天式开场、短剧和较长的片尾。";
 "Sleep" = "睡眠";
 "Sleep Timer" = "睡眠定时器";
+"Slower" = "减慢";
 "Solid" = "纯色";
 "Song options" = "歌曲选项";
 "Song title — e.g. Adele - Hello" = "歌曲名称 — 例如 Adele - Hello";
@@ -467,6 +477,8 @@
 "Sound" = "声音";
 "Source" = "来源";
 "Spam or misleading" = "垃圾信息或误导性内容";
+"Speed" = "速度";
+"Speed & Pitch" = "速度与音高";
 "Speed Dial" = "快捷入口";
 "SponsorBlock" = "SponsorBlock";
 "Spotify Canvas" = "Spotify 动态画布";

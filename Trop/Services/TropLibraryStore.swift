@@ -219,6 +219,10 @@ extension TropLibraryStore {
         _ = try await db.insert(entry.toMap(), onConflict: .ignore)
     }
 
+    func insertMapIfAbsent(_ entry: SyncPlaylistEntry) async throws -> Bool {
+        try await db.insertIfAbsent(entry.toMap())
+    }
+
     func fetchMapEntry(playlistId: String, songId: String) async throws -> SyncPlaylistEntry? {
         let maps = try await db.fetchAll(
             PlaylistSongMap.self,

@@ -49,6 +49,8 @@ final class TVSignInStore {
                 phase = .waiting(code: code.userCode, url: code.verificationURL)
                 let tokens = try await signIn.waitForTokens(code)
                 keep(tokens)
+                // Streams cached for an earlier TV account aren't this one's
+                await StreamCache.shared.removeSignedInStreams()
                 phase = .signedIn
                 Log.tvSignIn.info("Signed in")
             } catch {
@@ -83,9 +85,12 @@ final class TVSignInStore {
         let task = Task { () -> TVSignIn.Tokens? in
             do {
                 let fresh = try await signIn.refresh(tokens)
+                // A sign-out or a new sign-in while this was in flight wins
+                guard self.tokens?.refreshToken == tokens.refreshToken else { return nil }
                 keep(fresh)
                 return fresh
             } catch TVSignIn.Failure.signedOut {
+                guard self.tokens?.refreshToken == tokens.refreshToken else { return nil }
                 Log.tvSignIn.notice("Google ended the TV sign-in")
                 forget()
                 return nil
@@ -95,7 +100,7 @@ final class TVSignInStore {
             }
         }
         refreshTask = task
-        defer { refreshTask = nil }
+        defer { if refreshTask == task { refreshTask = nil } }
         return await task.value?.accessToken
     }
 
@@ -115,8 +120,11 @@ final class TVSignInStore {
     }
 
     private func forget() {
+        refreshTask?.cancel()
+        refreshTask = nil
         tokens = nil
         try? keychain.delete(for: Self.keychainKey)
         phase = .signedOut
+        Task { await StreamCache.shared.removeSignedInStreams() }
     }
 }

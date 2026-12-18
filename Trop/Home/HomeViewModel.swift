@@ -70,7 +70,7 @@ final class HomeViewModel {
             async let qp: HomeSection = settings.showQuickPicks
                 ? await personalization.buildQuickPicks(limit: settings.topListsLength)
                 : .quickPicks(items: [])
-            async let kl: HomeSection = await personalization.buildKeepListening()
+            async let kl: HomeSection = await personalization.buildKeepListening(remoteHistory: usesRemoteHistory)
             async let ff: HomeSection = await personalization.buildForgottenFavorites()
             let (qpResult, klResult, ffResult) = await (qp, kl, ff)
             var local: [HomeSection] = []
@@ -82,7 +82,7 @@ final class HomeViewModel {
             await self.personalization.drainEnrichments()
             let refreshed = await (
                 self.personalization.buildForgottenFavorites(),
-                self.personalization.buildKeepListening()
+                self.personalization.buildKeepListening(remoteHistory: self.usesRemoteHistory)
             )
             var merged = local
             merged.removeAll { section in
@@ -130,8 +130,14 @@ final class HomeViewModel {
         await InnerTubeClient.tropShared.loadState(from: cookieStore)
     }
 
+    /// Signed in with tracking on, Keep Listening follows YouTube Music history instead of local plays
+    private var usesRemoteHistory: Bool {
+        isLoggedIn && SettingsStore.shared.trackPlayHistory
+    }
+
     func handleSessionChange(loggedIn: Bool) {
         isLoggedIn = loggedIn
+        refreshLocalSections()
         if loggedIn {
             Task {
                 await InnerTubeClient.tropShared.loadState(from: cookieStore)
@@ -235,7 +241,7 @@ final class HomeViewModel {
         async let qp: HomeSection = settings.showQuickPicks
             ? personalization.buildQuickPicks(limit: settings.topListsLength)
             : .quickPicks(items: [])
-        async let kl: HomeSection = personalization.buildKeepListening()
+        async let kl: HomeSection = personalization.buildKeepListening(remoteHistory: usesRemoteHistory)
         async let ff: HomeSection = personalization.buildForgottenFavorites()
 
         let (qpResult, klResult, ffResult) = await (qp, kl, ff)

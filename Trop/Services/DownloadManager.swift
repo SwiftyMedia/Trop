@@ -768,15 +768,18 @@ extension DownloadManager {
 // MARK: - Video
 
 extension DownloadManager {
-    /// The saved video, an .mp4 named like the song's audio file
+    /// The saved video, an .mp4 named like the song's audio file with "(Video)" in front
     func videoURL(for videoId: String) -> URL? {
         guard let track = tracksById[videoId], let audioURL = resolvedURL(for: track) else { return nil }
         let url = Self.videoURL(besideAudio: audioURL)
         return fileManager.fileExists(atPath: url.path) ? url : nil
     }
 
+    /// `(Video) Artist - Title [id].mp4`: Files cuts long names in the middle, so the label goes first
+    /// to tell it apart from the audio; the id stays last, where `videoId(from:)` and `removeFiles(of:)` look for it
     nonisolated private static func videoURL(besideAudio audioURL: URL) -> URL {
-        audioURL.deletingPathExtension().appendingPathExtension("mp4")
+        let stem = audioURL.deletingPathExtension().lastPathComponent
+        return audioURL.deletingLastPathComponent().appendingPathComponent("(Video) \(stem).mp4")
     }
 
     private func shouldSaveVideo(of song: SongItem, result: PlaybackResult) async -> Bool {

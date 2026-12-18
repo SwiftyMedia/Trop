@@ -48,7 +48,7 @@ final class HistoryView {
             let total = page.sections.reduce(0) { $0 + $1.items.count }
             Log.historyView.notice("Remote history: \(page.sections.count) sections, \(total) items")
             remoteSections = page.sections.map { section in
-                (section.title, section.items.map { Self.songItem(from: $0.song) })
+                (section.title, section.items.map { SongItem(history: $0.song) }.distinctSongs())
             }
         } catch {
             Log.historyView.error("Failed to load remote history: \(error)")
@@ -97,14 +97,17 @@ final class HistoryView {
         }
         await loadLocal()
     }
+}
 
-    // MARK: - Remote history parse
-
-    private static func songItem(from song: ParsedSong) -> SongItem {
-        SongItem(
+extension SongItem {
+    /// A row of the account's YouTube Music history
+    init(history song: ParsedSong) {
+        self.init(
             videoId: song.videoId,
             title: song.title,
-            artists: song.artists.enumerated().map { index, name in
+            artists: song.artists.enumerated().compactMap { index, name in
+                // History rows can carry the " • " between subtitle parts as an artist name
+                guard !name.trimmingCharacters(in: .whitespaces).allSatisfy({ "•·".contains($0) }) else { return nil }
                 let id = song.artistIds.indices.contains(index) ? song.artistIds[index] : nil
                 return YTArtist(name: name, id: id?.isEmpty == false ? id : nil)
             },
@@ -114,5 +117,34 @@ final class HistoryView {
             thumbnailUrl: song.thumbnailUrl,
             isExplicit: false
         )
+    }
+
+    /// Title and lead artist, ignoring case, accents and spacing
+    fileprivate var sameSongKey: String {
+        [title, artists.first?.name ?? ""]
+            .map {
+                $0.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
+                    .split(whereSeparator: \.isWhitespace)
+                    .joined(separator: " ")
+            }
+            .joined(separator: "\u{1F}")
+    }
+}
+
+extension Array where Element == SongItem {
+    /// Each song once, keeping its first (latest) row. An upload and the YouTube Music track it copies have different
+    /// video ids, so rows also count as one song when they share a title and lead artist and their lengths are within
+    /// a few seconds, or a length is unknown
+    func distinctSongs() -> [SongItem] {
+        var seenIds = Set<String>()
+        var lengthsByKey: [String: [Int]] = [:]
+        return filter { song in
+            guard seenIds.insert(song.videoId).inserted else { return false }
+            let key = song.sameSongKey
+            let sameLength = { (length: Int) in length == 0 || song.duration == 0 || abs(length - song.duration) <= 3 }
+            if lengthsByKey[key, default: []].contains(where: sameLength) { return false }
+            lengthsByKey[key, default: []].append(song.duration)
+            return true
+        }
     }
 }

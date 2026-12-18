@@ -73,15 +73,16 @@ actor PersonalizationService {
         return hand
     }
 
-    func buildKeepListening() async -> HomeSection {
+    /// Recent songs come from the account's YouTube Music history when `remoteHistory`, else from local plays
+    func buildKeepListening(remoteHistory: Bool) async -> HomeSection {
         var items: [YTItem] = []
         var recentSongs: [SongEntity] = []
 
-        if let fetched = try? await db.fetchRecentSongs(days: 30, limit: 6) {
+        if remoteHistory {
+            items = await remoteRecentSongs(limit: 6).map(YTItem.song)
+        } else if let fetched = try? await db.fetchRecentSongs(days: 30, limit: 6) {
             recentSongs = fetched
-            for song in fetched where items.count < 8 {
-                items.append(.song(SongItem(entity: song)))
-            }
+            items = fetched.map { .song(SongItem(entity: $0)) }
         }
 
         if let albums = try? await db.fetchAlbums(limit: 4) {
@@ -103,6 +104,18 @@ actor PersonalizationService {
         }
         recordEnrichment(task)
         return section
+    }
+
+    /// The latest distinct songs in the account's YouTube Music history
+    private func remoteRecentSongs(limit: Int) async -> [SongItem] {
+        do {
+            let page = try await innerTube.musicHistory()
+            let songs = page.sections.flatMap(\.items).map { SongItem(history: $0.song) }
+            return Array(songs.distinctSongs().prefix(limit))
+        } catch {
+            Log.personalization.error("Keep Listening: remote history failed: \(error)")
+            return []
+        }
     }
 
     private func enrichLikedSongs(songs: [SongEntity]) async {

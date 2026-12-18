@@ -23,7 +23,7 @@ struct LyricsQuery: Sendable {
     }
 }
 
-/// Shared matching rules based on Metrolist's MusicVideoMatcher. Keeping these
+/// Shared matching rules. Keeping these
 /// rules in one place prevents each provider from accepting a different song.
 enum LyricsMatching {
     private static let decoratorPattern = #"(?i)\b(?:official|video|lyrics?|mv|m/v|hd|hq|4k|visualizer|visualiser|audio\s+only|sing[- ]?along)\b"#
@@ -154,7 +154,7 @@ enum LyricsParsing {
     }
 
     /// Split a raw LRC string into lines. Blank timestamped lines are kept —
-    /// they mark instrumental spans (like Metrolist's isBlank entries).
+    /// they mark instrumental spans.
     static func parseLrc(_ raw: String) -> [LyricLine] {
         raw.split(whereSeparator: \.isNewline).map(String.init).compactMap { line in
             guard let (time, text) = parseLrcTimestamp(line) else { return nil }

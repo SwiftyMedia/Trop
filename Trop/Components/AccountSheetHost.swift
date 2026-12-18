@@ -82,6 +82,7 @@ final class AccountSheetState {
             if let channelId = info.channelId {
                 accountChannelId = channelId
                 Log.loginViewModel.debug("fetchAccountInfo: channelId=\(channelId)")
+                Task { await UploadLibrary.shared.checkForNewUploads(accountKey: channelId) }
             }
             if let url = info.thumbnailUrl {
                 accountImageUrl = url

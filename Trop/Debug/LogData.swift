@@ -8,4 +8,5 @@
 extension Log {
     static var db: AppLogger { make("DB", file: "data") }
     static var downloadManager: AppLogger { make("DownloadManager", file: "data") }
+    static var uploadLibrary: AppLogger { make("UploadLibrary", file: "data") }
 }

@@ -193,7 +193,7 @@ extension AlbumDetailViewModel {
         }
 
         // --- Songs ---
-        // Album track rows carry no per-row thumbnail; fall back to the album art (same as Metrolist).
+        // Album track rows carry no per-row thumbnail; fall back to the album art.
         func parseSongsFromShelf(_ shelfDict: [String: Any], fallbackThumbnail: String?) -> [SongItem] {
             var result: [SongItem] = []
             let items: [[String: Any]]? =

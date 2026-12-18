@@ -255,7 +255,7 @@ actor LyricsService {
     }
 
     /// Re-fetches from providers; replaces any manual override with the fresh
-    /// result (explicit user intent), like Metrolist's refetchLyrics.
+    /// result (explicit user intent).
     func refetch(videoId: String) async {
         cache.removeValue(forKey: videoId)
         recentMisses.removeValue(forKey: videoId)

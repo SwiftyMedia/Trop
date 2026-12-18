@@ -222,7 +222,7 @@ struct LyricsView<ProgressSlider: View>: View {
         }
     }
 
-    // MARK: - Distance-based Opacity & Scale (Metrolist-style)
+    // MARK: - Distance-based Opacity & Scale
 
     private func opacityForDistance(_ distance: Int) -> Double {
         switch distance {
@@ -280,7 +280,7 @@ struct LyricsView<ProgressSlider: View>: View {
         .animation(.easeInOut(duration: 0.2), value: showRing)
     }
 
-    /// Metrolist's expressiveAccent: white on dynamic (album art) backgrounds,
+    /// Expressive accent: white on dynamic (album art) backgrounds,
     /// the accent color on solid ones.
     private var intervalIndicatorColor: Color {
         switch settings.playerBackgroundStyle {
@@ -302,7 +302,7 @@ struct LyricsView<ProgressSlider: View>: View {
             .isEmpty
     }
 
-    /// Mirrors Metrolist's updateMergedList: an interval ring is created only
+    /// An interval ring is created only
     /// from positive evidence — a blank interlude marker whose timestamp says
     /// the words already ended. Nothing is estimated, so the ring never shows
     /// over actual singing.
@@ -341,7 +341,7 @@ struct LyricsView<ProgressSlider: View>: View {
         return gaps
     }
 
-    /// The ring disappears slightly before vocals resume, like Metrolist's -650ms.
+    /// The ring disappears slightly before vocals resume, 650 ms early.
     private static func isVisibleInGap(_ gap: InstrumentalGap, at t: TimeInterval) -> Bool {
         t >= gap.start && t <= gap.end - 0.65
     }
@@ -532,7 +532,7 @@ private struct IntervalIndicatorHost: View {
 // MARK: - Interval Indicator Ring
 
 /// Circular progress ring shown during instrumental gaps — SwiftUI take on
-/// Metrolist's wavy ring: colored stroke over a 20% track.
+/// Wavy ring: colored stroke over a 20% track.
 ///
 /// Instead of stepping with playback-position updates (which arrive in coarse
 /// chunks), the sweep is one continuous linear animation timed to finish
@@ -605,7 +605,7 @@ private struct LyricsLineView: View {
     let fontSize: Double
     var lineOpacity: Double = 1
     var lineScale: CGFloat = 1
-    /// Romanized variant rendered under the main line, Metrolist-style.
+    /// Romanized variant rendered under the main line.
     var romanizedText: String?
     let onTap: () -> Void
 

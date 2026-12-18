@@ -52,6 +52,10 @@ struct PlayerMenuSheet: View {
                     pinRow
                     MenuDivider()
                     downloadRow
+                    if UploadLibrary.shared.canDelete(song) {
+                        MenuDivider()
+                        DeleteUploadRow(song: song) { dismiss() }
+                    }
                 }
                 MenuCard {
                     MenuRow(

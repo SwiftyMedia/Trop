@@ -647,6 +647,8 @@ extension SongItem {
         self.isExplicit = false
         self.playlistId = nil
         self.likeStatus = nil
+        // Uploads only play through the signed-in web client
+        if entity.isUploaded { self.musicVideoType = MusicUploads.musicVideoType }
     }
 
     init(entity: DownloadedTrackEntity) {

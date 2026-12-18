@@ -26,7 +26,11 @@ private enum SongBatch {
 
     static func download(_ songs: [SongItem]) {
         let manager = DownloadManager.shared
-        let pending = songs.filter { !manager.isDownloaded(videoId: $0.videoId) }
+        // A playlist can hold a song twice; one download each
+        var queued = Set<String>()
+        let pending = songs.filter {
+            !manager.isDownloaded(videoId: $0.videoId) && queued.insert($0.videoId).inserted
+        }
         guard !pending.isEmpty else { return }
         for song in pending {
             Task { await manager.download(song: song) }

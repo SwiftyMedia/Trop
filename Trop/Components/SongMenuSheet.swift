@@ -230,7 +230,7 @@ struct SongMenuSheet: View {
                     .disabled(true)
             case .notStarted, .failed:
                 MenuRow(icon: "arrow.down.circle", title: "Download") {
-                    Task { await downloadManager.download(song: song) }
+                    Task { await downloadManager.download(song: song, first: true) }
                 }
             }
         }

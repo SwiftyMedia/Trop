@@ -38,8 +38,10 @@ actor PlaybackManager {
                 artists: artists,
                 thumbnailUrl: song?.thumbnailUrl
             )
-            await MainActor.run {
-                NowPlaying.shared.updateVideoAvailability(videoId: videoId)
+            let hasVideo = await MainActor.run {
+                let hasVideo = DownloadManager.shared.videoURL(for: videoId) != nil
+                NowPlaying.shared.updateVideoAvailability(videoId: videoId, hasVideo: hasVideo)
+                return hasVideo
             }
             return PlaybackResult(
                 streamUrl: localPath.absoluteString,
@@ -54,7 +56,7 @@ actor PlaybackManager {
                 expiresInSeconds: Int.max,
                 clientName: "local",
                 musicVideoType: nil,
-                hasVideoContent: false,
+                hasVideoContent: hasVideo,
                 muxedStreamUrl: nil,
                 loudnessDb: nil
             )

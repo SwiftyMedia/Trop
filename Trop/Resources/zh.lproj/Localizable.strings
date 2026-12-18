@@ -42,6 +42,7 @@
 "Albums for you" = "为你推荐的专辑";
 "All Results" = "全部结果";
 "Allow This Song Again" = "重新允许此歌曲";
+"Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "同时保存下载内容的视频（如有）。视频会占用更多存储空间，已有的下载仍只保留音频。";
 "App volume" = "应用音量";
 "Appearance" = "外观";
 "Applies to buttons, highlights, and selected items." = "应用于按钮、高亮和选中项目。";
@@ -153,6 +154,7 @@
 "Download" = "下载";
 "Download Quality" = "下载质量";
 "Download Settings" = "下载设置";
+"Download Videos" = "下载视频";
 "Download all songs for offline playback" = "下载所有歌曲以供离线播放";
 "Download episodes for offline playback" = "下载剧集以供离线播放";
 "Downloaded" = "已下载";

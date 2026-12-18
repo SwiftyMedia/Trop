@@ -40,6 +40,17 @@ final class DownloadManager: ObservableObject {
     private var cancelledDownloadIds: Set<String> = []
     private var lastReportedProgress: [String: Double] = [:]
     private var activeFFmpegSessions: [String: FFmpegSession] = [:]
+    /// Share of the progress bar the audio fills when a video follows it
+    private static let audioProgressShare = 0.2
+    private var savesVideo: Set<String> = []
+    /// Audio and video fetches in flight, for `delete` to stop
+    private var transferTasks: [String: Task<Void, Error>] = [:]
+    /// Songs fetched at once; more only share the same bandwidth, so every one of them finishes later
+    private static let maxActiveSongs = 4
+    private var activeSongs = 0
+    private var waitingSongs: [(videoId: String, start: CheckedContinuation<Bool, Never>)] = []
+    /// The newest video save, which the next one waits for, as a playlist would fetch dozens at once
+    private var lastVideoTask: Task<Void, Error>?
 
     private var tracksById: [String: DownloadedTrackEntity] = [:]
 
@@ -49,7 +60,13 @@ final class DownloadManager: ObservableObject {
         return base.appendingPathComponent("Downloads", isDirectory: true)
     }
 
+    /// Unfinished videos, on their own so a launch can clear what a killed run left behind
+    private var partialVideosDir: URL {
+        fileManager.temporaryDirectory.appendingPathComponent("PartialVideos", isDirectory: true)
+    }
+
     private init() {
+        try? fileManager.removeItem(at: partialVideosDir)
         pathMonitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor [weak self] in
                 self?.currentPath = path
@@ -162,6 +179,7 @@ final class DownloadManager: ObservableObject {
         for track in databaseTracks {
             guard let url = resolvedURL(for: track) ?? scanned[track.id] else {
                 _ = try? await DatabaseService.shared.delete(track)
+                removeFiles(of: track.id)
                 continue
             }
             var fixed = track
@@ -204,7 +222,7 @@ final class DownloadManager: ObservableObject {
         if persistedDownloadCount != newTracks.count { persistedDownloadCount = newTracks.count }
     }
 
-    private func scanDownloadedFiles() -> [String: URL] {
+    private func scanDownloadedFiles(withExtension fileExtension: String = "m4a") -> [String: URL] {
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         guard let urls = try? fileManager.contentsOfDirectory(
             at: downloadsDir,
@@ -215,7 +233,7 @@ final class DownloadManager: ObservableObject {
         var found: [String: URL] = [:]
         var dates: [String: Date] = [:]
 
-        for url in urls where url.pathExtension.lowercased() == "m4a" {
+        for url in urls where url.pathExtension.lowercased() == fileExtension {
             let values = try? url.resourceValues(forKeys: Set(keys))
             guard (values?.fileSize ?? 0) >= Self.minimumAudioBytes else { continue }
             guard let videoId = Self.videoId(from: url.lastPathComponent) else { continue }
@@ -254,7 +272,8 @@ final class DownloadManager: ObservableObject {
 
 extension DownloadManager {
 
-    func download(song: SongItem) async {
+    /// `first` puts the song ahead of the waiting ones, for a song the user picked on its own
+    func download(song: SongItem, first: Bool = false) async {
         let videoId = song.videoId
         if case .downloading = downloads[videoId] {
             Log.downloadManager.debug("Download already in progress for \(videoId)")
@@ -286,12 +305,16 @@ extension DownloadManager {
         let downloadStart = CFAbsoluteTimeGetCurrent()
         Log.downloadManager.debug("Starting download: \(artist) - \(song.title) (\(videoId))")
 
+        setProgress(0.02, for: videoId)
+        // Deleted while waiting: `delete` already cleaned up
+        guard await takeTurn(videoId, first: first) else { return }
+        var hasTurn = true
+        defer { if hasTurn { endTurn() } }
+
         if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi {
             downloads[videoId] = .failed("Wi-Fi Only is enabled and you are not on Wi-Fi.")
             return
         }
-
-        setProgress(0.02, for: videoId)
 
         let fileURL = await fileURL(for: song)
         do {
@@ -317,15 +340,17 @@ extension DownloadManager {
                 throw DownloadError.invalidStreamURL
             }
 
+            // Deleted during the lookup
+            if cancelledDownloadIds.contains(videoId) { throw CancellationError() }
+
+            savesVideo.remove(videoId)
+            if await shouldSaveVideo(of: song, result: result) { savesVideo.insert(videoId) }
+
             let tempDownload = fileManager.temporaryDirectory
                 .appendingPathComponent("\(UUID().uuidString).\(isAACStream ? "m4a" : "webm")")
             defer { try? fileManager.removeItem(at: tempDownload) }
             let dlStart = CFAbsoluteTimeGetCurrent()
-            try await downloadToFile(
-                from: url,
-                to: tempDownload,
-                videoId: videoId
-            )
+            try await fetchAudio(from: url, to: tempDownload, videoId: videoId)
             let dlElapsed = CFAbsoluteTimeGetCurrent() - dlStart
             let dlSize = (try? tempDownload.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             Log.downloadManager.debug("DOWNLOAD \(String(format: "%.1f", dlElapsed))s \(dlSize / 1024)KB")
@@ -399,11 +424,19 @@ extension DownloadManager {
                 downloadedAt: Date()
             )
             await register(entity)
+            // Keep lyrics with the file for offline use; the real duration lets providers check the length
+            Task(priority: .utility) { await LyricsService.shared.prefetchForOffline(song: finished) }
+
+            // Videos have their own queue, so the next song needn't wait for this one's
+            endTurn()
+            hasTurn = false
+            if savesVideo.contains(videoId) {
+                // Deleted meanwhile: `delete` already cleaned up
+                guard await saveVideo(of: song, audioURL: fileURL) else { return }
+            }
 
             downloads[videoId] = .completed
             lastReportedProgress.removeValue(forKey: videoId)
-            // Keep lyrics with the file for offline use; the real duration lets providers check the length
-            Task(priority: .utility) { await LyricsService.shared.prefetchForOffline(song: finished) }
             let totalElapsed = CFAbsoluteTimeGetCurrent() - downloadStart
             Log.downloadManager.debug("DONE \(String(format: "%.1f", totalElapsed))s total: \(artist) - \(song.title)")
         } catch is CancellationError {
@@ -490,6 +523,7 @@ extension DownloadManager {
 
     private func userFacingDownloadError(_ error: Error) -> String {
         if let urlError = error as? URLError {
+            if SettingsStore.shared.wifiOnlyDownloads, !isOnWiFi { return "Wi-Fi Only is enabled and you are not on Wi-Fi." }
             switch urlError.code {
             case .notConnectedToInternet, .networkConnectionLost:
                 return "No internet connection."
@@ -544,9 +578,17 @@ extension DownloadManager {
             session.cancel()
         }
         activeFFmpegSessions.removeAll()
+        waitingSongs.forEach { $0.start.resume(returning: false) }
+        waitingSongs.removeAll()
+        transferTasks.values.forEach { $0.cancel() }
+        transferTasks.removeAll()
     }
 
     private func setProgress(_ fraction: Double, for videoId: String) {
+        reportProgress(savesVideo.contains(videoId) ? fraction * Self.audioProgressShare : fraction, for: videoId)
+    }
+
+    private func reportProgress(_ fraction: Double, for videoId: String) {
         let clamped = min(0.99, max(0, fraction))
         let last = lastReportedProgress[videoId] ?? -1
         guard clamped >= 0.99 || last < 0 || clamped - last >= 0.02 else { return }
@@ -560,45 +602,120 @@ extension DownloadManager {
         return image.jpegData(compressionQuality: 0.9)
     }
 
-    // MARK: - File Transfer (ffmpeg)
+    // MARK: - Queue
 
-    private func downloadToFile(
-        from url: URL,
-        to destination: URL,
-        videoId: String
-    ) async throws {
-        guard let caPath = Bundle.main.path(forResource: "cacert", ofType: "pem") else {
-            throw NSError(
-                domain: "DownloadManager",
-                code: -1,
-                userInfo: [NSLocalizedDescriptionKey: "CA certificate bundle not found"]
-            )
+    /// Waits until fewer than `maxActiveSongs` are downloading; false when the song is deleted first
+    private func takeTurn(_ videoId: String, first: Bool) async -> Bool {
+        guard activeSongs >= Self.maxActiveSongs else {
+            activeSongs += 1
+            return true
         }
+        return await withCheckedContinuation { waitingSongs.insert((videoId, $0), at: first ? 0 : waitingSongs.count) }
+    }
 
-        let args = [
-            "-y",
-            "-rw_timeout", "30000000",
-            "-cafile", caPath,
-            "-headers", "User-Agent: Mozilla/5.0\r\n",
-            "-i", url.absoluteString,
-            "-c", "copy",
-            destination.path
-        ]
+    /// Hands the turn to the next waiting song
+    private func endTurn() {
+        if waitingSongs.isEmpty {
+            activeSongs -= 1
+        } else {
+            waitingSongs.removeFirst().start.resume(returning: true)
+        }
+    }
 
-        try await runFFmpeg(arguments: args, videoId: videoId) { [weak self] size in
-            Task { @MainActor in
-                // Asymptotic map so unknown Content-Length still moves the bar.
-                let fraction = 0.05 + 0.80 * (1 - exp(-Double(size) / 5_000_000))
-                self?.setProgress(fraction, for: videoId)
+    private func stopWaiting(_ videoId: String) {
+        guard let index = waitingSongs.firstIndex(where: { $0.videoId == videoId }) else { return }
+        waitingSongs.remove(at: index).start.resume(returning: false)
+    }
+
+    // MARK: - File Transfer
+
+    private func fetchAudio(from url: URL, to file: URL, videoId: String) async throws {
+        let task = Task {
+            try await Self.fetchInPieces(from: url, to: file) { [self] fraction in
+                // Reporting progress after a delete would bring the download back
+                try Task.checkCancellation()
+                setProgress(0.05 + 0.80 * fraction, for: videoId)
+            }
+        }
+        transferTasks[videoId] = task
+        let result = await task.result
+        // A cancelled one's entry is already gone, or belongs to a newer download
+        if !task.isCancelled { transferTasks.removeValue(forKey: videoId) }
+        try result.get()
+    }
+
+    nonisolated private static let pieceBytes = 1024 * 1024
+    nonisolated private static let piecesAtOnce = 3
+
+    /// Writes `url` to `file` in Range requests, as googlevideo can hold a whole-file one to about playback speed;
+    /// `onPiece` gets the fraction done and can stop it by throwing
+    nonisolated private static func fetchInPieces(
+        from url: URL,
+        to file: URL,
+        onPiece: @MainActor (Double) throws -> Void
+    ) async throws {
+        try Data().write(to: file)
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+
+        // The first piece also tells the file's length
+        let (first, total) = try await fetchPiece(of: url, at: 0)
+        try handle.write(contentsOf: first)
+        var done = first.count
+        try await onPiece(Double(done) / Double(total))
+
+        try await withThrowingTaskGroup(of: (offset: Int, data: Data).self) { group in
+            var next = done
+            func startNext() {
+                guard next < total else { return }
+                let offset = next
+                next += pieceBytes
+                group.addTask {
+                    let data = try await fetchPiece(of: url, at: offset).data
+                    guard data.count == min(pieceBytes, total - offset) else { throw URLError(.networkConnectionLost) }
+                    return (offset, data)
+                }
+            }
+            for _ in 0..<piecesAtOnce { startNext() }
+            while let piece = try await group.next() {
+                startNext()
+                try handle.seek(toOffset: UInt64(piece.offset))
+                try handle.write(contentsOf: piece.data)
+                done += piece.data.count
+                try await onPiece(Double(done) / Double(total))
             }
         }
     }
 
-    /// Runs FFmpeg off the main actor via the async API; optionally reports size stats.
+    nonisolated private static func fetchPiece(of url: URL, at offset: Int) async throws -> (data: Data, total: Int) {
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        request.setValue("bytes=\(offset)-\(offset + pieceBytes - 1)", forHTTPHeaderField: "Range")
+        request.allowsCellularAccess = !SettingsStore.shared.wifiOnlyDownloads
+        let (data, response) = try await dataRetrying(request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 206, !data.isEmpty,
+              let total = http.value(forHTTPHeaderField: "Content-Range")?.split(separator: "/").last.flatMap({ Int($0) }) else {
+            throw DownloadError.invalidStreamURL
+        }
+        return (data, total)
+    }
+
+    /// Tries again after a dropped connection, such as when Trop was in the background;
+    /// the shared session still has the connection open that SwiftyTube checked the link on
+    nonisolated private static func dataRetrying(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        for attempt in 1...3 {
+            do {
+                return try await URLSession.shared.data(for: request)
+            } catch let error as URLError where error.code != .cancelled {
+                try await Task.sleep(for: .seconds(attempt))
+            }
+        }
+        return try await URLSession.shared.data(for: request)
+    }
+
+    /// Runs FFmpeg off the main actor via the async API.
     private func runFFmpeg(
         arguments: [String],
-        videoId: String? = nil,
-        onSize: ((Int64) -> Void)? = nil
+        videoId: String? = nil
     ) async throws {
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             let lock = NSLock()
@@ -635,10 +752,7 @@ extension DownloadManager {
                     }
                 },
                 withLogCallback: nil,
-                withStatisticsCallback: { statistics in
-                    guard let statistics, let onSize else { return }
-                    onSize(Int64(statistics.getSize()))
-                }
+                withStatisticsCallback: nil
             )
 
             if let videoId, let session {
@@ -651,11 +765,87 @@ extension DownloadManager {
 
 }
 
+// MARK: - Video
+
+extension DownloadManager {
+    /// The saved video, an .mp4 named like the song's audio file
+    func videoURL(for videoId: String) -> URL? {
+        guard let track = tracksById[videoId], let audioURL = resolvedURL(for: track) else { return nil }
+        let url = Self.videoURL(besideAudio: audioURL)
+        return fileManager.fileExists(atPath: url.path) ? url : nil
+    }
+
+    nonisolated private static func videoURL(besideAudio audioURL: URL) -> URL {
+        audioURL.deletingPathExtension().appendingPathExtension("mp4")
+    }
+
+    private func shouldSaveVideo(of song: SongItem, result: PlaybackResult) async -> Bool {
+        guard SettingsStore.shared.downloadVideos else { return false }
+        return await VideoAvailability.shared.hasVideo(
+            videoId: song.videoId, rowType: song.musicVideoType, result: result, using: InnerTubeClient.tropShared
+        )
+    }
+
+    /// Adds the video to a saved song, keeping just the audio if that fails; false when the song was deleted meanwhile
+    private func saveVideo(of song: SongItem, audioURL: URL) async -> Bool {
+        let videoId = song.videoId
+        let previous = lastVideoTask
+        let task = Task {
+            _ = await previous?.result
+            try Task.checkCancellation()
+            try await fetchVideo(of: song, audioURL: audioURL)
+        }
+        transferTasks[videoId] = task
+        lastVideoTask = task
+        let result = await task.result
+        guard !task.isCancelled else { return false }
+        transferTasks.removeValue(forKey: videoId)
+        if case .failure(let error) = result {
+            Log.downloadManager.error("Saving the video of \(videoId) failed, keeping the audio: \(error.localizedDescription)")
+        }
+        return true
+    }
+
+    private func fetchVideo(of song: SongItem, audioURL: URL) async throws {
+        let videoId = song.videoId
+        let start = CFAbsoluteTimeGetCurrent()
+        let stream = try await PlaybackManager.shared.resolveVideoOnlyURL(videoId: videoId)
+        guard let url = URL(string: stream) else { throw DownloadError.invalidStreamURL }
+
+        try fileManager.createDirectory(at: partialVideosDir, withIntermediateDirectories: true)
+        let picture = partialVideosDir.appendingPathComponent("\(UUID().uuidString).video")
+        let merged = partialVideosDir.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer {
+            try? fileManager.removeItem(at: picture)
+            try? fileManager.removeItem(at: merged)
+        }
+        try await Self.fetchInPieces(from: url, to: picture) { [self] fraction in
+            // Reporting progress after a delete would bring the download back
+            try Task.checkCancellation()
+            reportProgress(Self.audioProgressShare + (1 - Self.audioProgressShare) * fraction, for: videoId)
+        }
+
+        // The sound goes in too, so the file also plays outside Trop
+        var args = ["-y", "-i", picture.path, "-i", audioURL.path, "-map", "0:v:0", "-map", "1:a:0", "-c", "copy"]
+        args += ffmpegMetadataArgs(title: song.title, artist: song.artists.map(\.name).joined(separator: ", "))
+        args += ["-movflags", "+faststart", merged.path]
+        try await runFFmpeg(arguments: args, videoId: videoId)
+
+        try Task.checkCancellation()
+        let destination = Self.videoURL(besideAudio: audioURL)
+        try? fileManager.removeItem(at: destination)
+        try fileManager.moveItem(at: merged, to: destination)
+        Log.downloadManager.debug("VIDEO \(String(format: "%.1f", CFAbsoluteTimeGetCurrent() - start))s \(videoId)")
+    }
+}
+
 // MARK: - Delete & queries
 
 extension DownloadManager {
     func delete(videoId: String) async {
         cancelledDownloadIds.insert(videoId)
+        stopWaiting(videoId)
+        transferTasks.removeValue(forKey: videoId)?.cancel()
         if let session = activeFFmpegSessions.removeValue(forKey: videoId) {
             session.cancel()
         }
@@ -669,19 +859,24 @@ extension DownloadManager {
             }
             _ = try? await DatabaseService.shared.delete(entity)
         }
-        // Also remove any orphaned file matching this id.
-        if let scanned = scanDownloadedFiles()[videoId] {
-            try? fileManager.removeItem(at: scanned)
-        }
+        removeFiles(of: videoId)
 
         apply(tracksById)
+    }
+
+    /// Removes a song's audio and video, including leftovers; matches names only, as a playlist delete runs this per song
+    private func removeFiles(of videoId: String) {
+        let names = (try? fileManager.contentsOfDirectory(atPath: downloadsDir.path)) ?? []
+        for name in names where name.contains("[\(videoId)].") {
+            try? fileManager.removeItem(at: downloadsDir.appendingPathComponent(name))
+        }
     }
 
     func deleteAll() async {
         cancelAllActiveDownloads()
 
         // Remove files directly so orphaned downloads are cleaned too.
-        for url in scanDownloadedFiles().values {
+        for url in [scanDownloadedFiles(), scanDownloadedFiles(withExtension: "mp4")].flatMap(\.values) {
             try? fileManager.removeItem(at: url)
         }
         let tracks = await fetchAllFromDatabase()
@@ -771,6 +966,9 @@ extension DownloadManager {
             guard let url = resolvedURL(for: track) else { continue }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             total += Int64(size)
+        }
+        for (videoId, url) in scanDownloadedFiles(withExtension: "mp4") where tracksById[videoId] != nil {
+            total += Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
         }
         return total
     }

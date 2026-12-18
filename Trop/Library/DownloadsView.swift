@@ -230,7 +230,7 @@ struct DownloadsView: View {
             artists: artists
         )
         await MainActor.run {
-            NowPlaying.shared.updateVideoAvailability()
+            NowPlaying.shared.updateVideoAvailability(hasVideo: downloadManager.videoURL(for: song.videoId) != nil)
         }
     }
 }

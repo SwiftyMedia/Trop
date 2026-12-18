@@ -22,6 +22,7 @@ struct ExploreView: View {
                 content
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .themedBackground()
             .navigationTitle("Explore")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {
@@ -35,6 +36,7 @@ struct ExploreView: View {
             .detailRouteDestinations()
             .navigationDestination(for: MoodItem.self) { mood in
                 MoodDetailView(mood: mood)
+                    .themedBackground()
             }
             .onChange(of: pendingRoute) { _, route in
                 if let route {
@@ -197,7 +199,7 @@ struct ExploreSectionsList: View {
                             .padding(.horizontal, 8)
                             .background(
                                 RoundedRectangle(cornerRadius: 12)
-                                    .fill(Color(.systemGray5).opacity(0.6))
+                                    .fill(Color.themed(\.tonalFill, else: Color(.systemGray5).opacity(0.6)))
                             )
                     }
                     .buttonStyle(.plain)

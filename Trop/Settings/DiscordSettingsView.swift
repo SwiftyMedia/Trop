@@ -38,7 +38,7 @@ struct DiscordSettingsView: View {
     @State private var cancellables = Set<AnyCancellable>()
 
     var body: some View {
-        List {
+        ThemedList {
             if !infoDismissed {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {

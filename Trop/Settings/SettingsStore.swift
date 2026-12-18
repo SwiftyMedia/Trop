@@ -151,13 +151,42 @@ final class SettingsStore {
         didSet { Self.defaults.set(themeMode.rawValue, forKey: Keys.themeMode) }
     }
 
-    var accentColor: Color = AccentPreset.all[0].color
+    /// The accent the whole app tints with
+    var accentColor: Color { palette?.accent ?? presetAccentColor }
+
+    /// The picked preset's color, also the theme's seed while the artwork gives none
+    private var presetAccentColor: Color {
+        AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+    }
 
     var accentName: String {
         didSet {
             Self.defaults.set(accentName, forKey: Keys.accentName)
-            accentColor = AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+            refreshPalette()
         }
+    }
+
+    /// Colors the whole app from the playing song's artwork, Material You style
+    var matchArtwork: Bool {
+        didSet {
+            Self.defaults.set(matchArtwork, forKey: Keys.matchArtwork)
+            refreshPalette()
+        }
+    }
+
+    /// Set by NowPlaying; nil when the artwork has no usable color
+    var artworkSeedColor: UIColor? {
+        didSet { refreshPalette() }
+    }
+
+    /// The artwork theme's colors; nil keeps the system look
+    private(set) var palette: ThemePalette?
+
+    /// Changes with the effective accent, for menu pickers that only repaint their tint when rebuilt
+    var accentIdentity: String { palette?.id ?? accentName }
+
+    private func refreshPalette() {
+        palette = matchArtwork ? ThemePalette(seed: artworkSeedColor ?? UIColor(presetAccentColor)) : nil
     }
 
     var playerBackgroundStyle: PlayerBackgroundStyle {
@@ -389,6 +418,7 @@ final class SettingsStore {
     private enum Keys {
         static let themeMode = "settings.themeMode"
         static let accentName = "settings.accentName"
+        static let matchArtwork = "settings.matchArtwork"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let defaultTab = "settings.defaultTab"
         static let lyricsFontSize = "settings.lyricsFontSize"
@@ -454,10 +484,8 @@ final class SettingsStore {
     private init() {
         let d = Self.defaults
         themeMode = Self.loadEnum(Keys.themeMode, default: .system)
-        accentColor = AccentPreset.all
-            .first { $0.name == (d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
-            .color ?? AccentPreset.all[0].color
         accentName = d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name
+        matchArtwork = Self.load(Keys.matchArtwork, default: false)
         playerBackgroundStyle = Self.loadEnum(Keys.playerBackgroundStyle, default: .dynamic)
         // Migrated when Explore took index 2 (was Search): stored 2 → 3.
         let storedTab = Self.load(Keys.defaultTab, default: 0)
@@ -510,6 +538,7 @@ final class SettingsStore {
         syncSongs = Self.load(Keys.syncSongs, default: true)
         canvasEnabled = Self.load(Keys.canvasEnabled, default: false)
         canvasOverCellular = Self.load(Keys.canvasOverCellular, default: false)
+        refreshPalette()
     }
 }
 

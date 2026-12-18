@@ -18,7 +18,7 @@ struct DownloadSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 storageCard
                     .listRowInsets(.init(top: 8, leading: 0, bottom: 8, trailing: 0))
@@ -70,7 +70,7 @@ struct DownloadSettingsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.themed(\.groupedRow, else: Color(.secondarySystemGroupedBackground)))
         )
     }
 

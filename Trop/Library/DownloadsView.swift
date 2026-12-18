@@ -34,7 +34,7 @@ struct DownloadsView: View {
                 contentView
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(Color.themed(\.groupedBackground, else: Color(.systemGroupedBackground)))
         .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text("Downloads"))
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await downloadManager.reload() }

@@ -272,6 +272,7 @@ struct ArtistDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.settingsStore) private var settings
 
     @State private var scrollOffset: CGFloat = 0
     @State private var linkCopied = false
@@ -343,7 +344,7 @@ struct ArtistDetailView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(
-            Color(.systemBackground)
+            Color.themed(\.background, else: Color(.systemBackground))
                 .opacity(barProgress)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
@@ -365,7 +366,7 @@ struct ArtistDetailView: View {
     private var topBarCopyLinkButton: some View {
         topBarCircleButton(
             systemName: linkCopied ? "checkmark" : "link",
-            fadedColor: linkCopied ? Color.accentColor : .primary,
+            fadedColor: linkCopied ? settings.accentColor : .primary,
             accessibilityLabel: linkCopied ? "Artist link copied" : "Copy artist link",
             action: { copyArtistLink() }
         )
@@ -482,7 +483,7 @@ struct ArtistDetailView: View {
 
     private func headerBanner(for artist: ArtistDetailInfo, size: CGSize) -> some View {
         ZStack(alignment: .bottomLeading) {
-            Color(.systemGray5)
+            Color.themed(\.fill, else: Color(.systemGray5))
 
             AsyncImageView(
                 url: ArtworkURLs.sized(artist.thumbnailUrl, width: 1200, height: 1200),
@@ -536,7 +537,7 @@ struct ArtistDetailView: View {
                             .font(.title3.weight(.bold))
                             .foregroundStyle(.white)
                             .frame(width: 52, height: 52)
-                            .background(Circle().fill(Color.accentColor))
+                            .background(Circle().fill(settings.accentColor))
                     })
                     .buttonStyle(.plain)
                     .accessibilityLabel("Shuffle artist")

@@ -13,7 +13,7 @@ struct PlayerSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 SettingsNavigationRow("Equalizer", icon: "slider.vertical.3") {
                     EqualizerView()

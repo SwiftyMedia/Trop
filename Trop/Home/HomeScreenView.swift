@@ -30,6 +30,7 @@ struct HomeScreenView: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .themedBackground()
             .navigationTitle("Home")
             .navigationBarTitleDisplayMode(.large)
             .toolbar {

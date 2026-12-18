@@ -37,6 +37,9 @@ final class NowPlaying {
         return primary
     }
 
+    /// Theme seed picked per track, so replays and artwork upgrades keep the same colors
+    @ObservationIgnored private var artworkSeedCache: [String: UIColor?] = [:]
+
     var queueSongs: [SongItem] = []
     var queueIndex = 0
 
@@ -592,11 +595,31 @@ final class NowPlaying {
 
     @MainActor
     private func updateDominantColors(from uiImage: UIImage?) {
+        updateArtworkSeed(from: uiImage)
         guard let uiImage = uiImage else {
             self.dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
             return
         }
         self.dominantColors = uiImage.extractDominantColors()
+    }
+
+    /// Hands the artwork's seed color to the settings store, which themes the app with it when enabled
+    private func updateArtworkSeed(from image: UIImage?) {
+        var seed: UIColor?
+        if let image, let videoId = lastLoadedVideoId {
+            if let cached = artworkSeedCache[videoId] {
+                seed = cached
+            } else {
+                seed = image.extractThemeSeedColor()
+                if artworkSeedCache.count >= 300 { artworkSeedCache.removeAll() }
+                artworkSeedCache[videoId] = seed
+            }
+        }
+        let settings = SettingsStore.shared
+        guard seed !== settings.artworkSeedColor else { return }
+        withAnimation(.easeInOut(duration: 0.5)) {
+            settings.artworkSeedColor = seed
+        }
     }
 }
 

@@ -42,6 +42,7 @@
 "Albums for you" = "Albums for you";
 "All Results" = "All Results";
 "Allow This Song Again" = "Allow This Song Again";
+"Also changes the cover on YouTube Music." = "Also changes the cover on YouTube Music.";
 "App volume" = "App volume";
 "Appearance" = "Appearance";
 "Applies to buttons, highlights, and selected items." = "Applies to buttons, highlights, and selected items.";
@@ -103,6 +104,7 @@
 "Could not parse podcast details" = "Could not parse podcast details";
 "Couldn't Save" = "Couldn't Save";
 "Couldn't Update Playlist" = "Couldn't Update Playlist";
+"Couldn't change the cover on YouTube Music." = "Couldn't change the cover on YouTube Music.";
 "Couldn't load Explore. Pull to retry." = "Couldn't load Explore. Pull to retry.";
 "Couldn't load album" = "Couldn't load album";
 "Couldn't load artist" = "Couldn't load artist";

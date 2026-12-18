@@ -42,6 +42,7 @@
 "Albums for you" = "为你推荐的专辑";
 "All Results" = "全部结果";
 "Allow This Song Again" = "重新允许此歌曲";
+"Also changes the cover on YouTube Music." = "也会更改 YouTube Music 上的封面。";
 "App volume" = "应用音量";
 "Appearance" = "外观";
 "Applies to buttons, highlights, and selected items." = "应用于按钮、高亮和选中项目。";
@@ -103,6 +104,7 @@
 "Could not parse podcast details" = "无法解析播客详情";
 "Couldn't Save" = "无法保存";
 "Couldn't Update Playlist" = "无法更新播放列表";
+"Couldn't change the cover on YouTube Music." = "无法更改 YouTube Music 上的封面。";
 "Couldn't load Explore. Pull to retry." = "无法加载探索内容。下拉重试。";
 "Couldn't load album" = "无法加载专辑";
 "Couldn't load artist" = "无法加载艺人";

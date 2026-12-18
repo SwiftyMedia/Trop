@@ -86,7 +86,11 @@ struct PlayerMenuSheet: View {
                         MenuRow(
                             icon: "gauge.with.dots.needle.67percent",
                             title: "Speed & Pitch",
-                            subtitle: SpeedPitchSheet.status(speed: settings.songPlaybackSpeed, pitch: settings.songPitch)
+                            subtitle: SpeedPitchSheet.status(
+                                speed: settings.songPlaybackSpeed,
+                                pitch: settings.songPitch,
+                                linked: settings.songSpeedPitchLinked
+                            )
                         ) { showSpeedPitch = true }
                         MenuDivider()
                     }

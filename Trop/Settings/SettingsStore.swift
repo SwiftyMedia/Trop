@@ -273,7 +273,7 @@ final class SettingsStore {
         didSet { Self.defaults.set(podcastPlaybackSpeed, forKey: Keys.podcastPlaybackSpeed) }
     }
 
-    /// Playback speed for songs; the pitch stays unless `songPitch` moves it
+    /// Playback speed for songs; the key stays unless linked or moved by `songPitch`
     var songPlaybackSpeed: Double {
         didSet { Self.defaults.set(songPlaybackSpeed, forKey: Keys.songPlaybackSpeed) }
     }
@@ -281,6 +281,11 @@ final class SettingsStore {
     /// Song pitch shift in semitones; the tempo stays
     var songPitch: Int {
         didSet { Self.defaults.set(songPitch, forKey: Keys.songPitch) }
+    }
+
+    /// Song pitch follows the speed, like a record played faster; `songPitch` waits until it's off
+    var songSpeedPitchLinked: Bool {
+        didSet { Self.defaults.set(songSpeedPitchLinked, forKey: Keys.songSpeedPitchLinked) }
     }
 
     var autoplaySimilar: Bool {
@@ -447,6 +452,7 @@ final class SettingsStore {
         static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
         static let songPlaybackSpeed = "settings.songPlaybackSpeed"
         static let songPitch = "settings.songPitch"
+        static let songSpeedPitchLinked = "settings.songSpeedPitchLinked"
         static let libraryCollectionSort = "settings.libraryCollectionSort"
         static let libraryGridColumns = "settings.libraryGridColumns"
         static let autoplaySimilar = "settings.autoplaySimilar"
@@ -522,6 +528,7 @@ final class SettingsStore {
         podcastPlaybackSpeed = min(3, max(0.5, Self.load(Keys.podcastPlaybackSpeed, default: 1 as Double)))
         songPlaybackSpeed = min(2, max(0.5, Self.load(Keys.songPlaybackSpeed, default: 1 as Double)))
         songPitch = min(12, max(-12, Self.load(Keys.songPitch, default: 0)))
+        songSpeedPitchLinked = Self.load(Keys.songSpeedPitchLinked, default: false)
         autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)
         persistQueue = Self.load(Keys.persistQueue, default: false)
         lastRadioStyle = Self.loadEnum(Keys.lastRadioStyle, default: .similar)

@@ -217,7 +217,7 @@ enum LibraryOrganizer {
         let bareId = key(for: playlistId)
         do {
             let page = try await InnerTubeClient.tropShared.browse(browseId: "VL" + bareId)
-            let parsed = await PlaylistDetailViewModel.parsePlaylistDetail(firstPage: page, rows: [], playlistId: bareId)
+            let parsed = YouTubeMusicPlaylistParser.page(firstPage: page, rows: [])
             guard let artwork = parsed.thumbnailUrl else { return }
             let ids = storedIds(playlistId)
             try await DatabaseService.shared.write { db in

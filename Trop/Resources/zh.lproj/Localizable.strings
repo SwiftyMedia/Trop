@@ -25,6 +25,7 @@
 "Add" = "添加";
 "Add Songs" = "添加歌曲";
 "Add a comment…" = "添加评论…";
+"Add every song to another playlist" = "将所有歌曲添加到另一个播放列表";
 "Add to Playlist" = "添加到播放列表";
 "Add to Queue" = "添加到队列";
 "Add to the end of the queue" = "添加到队列末尾";
@@ -97,6 +98,7 @@
 "Content Filtering" = "内容过滤";
 "Controls the region used for YouTube Music requests." = "控制 YouTube Music 请求使用的地区。";
 "Copy" = "复制";
+"Copy Code" = "复制代码";
 "Copy Link" = "复制链接";
 "Could not parse album details" = "无法解析专辑详情";
 "Could not parse artist details" = "无法解析艺人详情";
@@ -202,6 +204,7 @@
 "Folder" = "文件夹";
 "Folder name" = "文件夹名称";
 "Folder options" = "文件夹选项";
+"For YouTube Premium audio quality." = "用于获得 YouTube Premium 音质。";
 "Forgotten Favorites" = "遗忘的收藏";
 "Forward 30 seconds" = "前进 30 秒";
 "From the Community" = "来自社区";
@@ -210,6 +213,7 @@
 "Gestures" = "手势";
 "Get new episodes for your library" = "在你的资料库中获取新剧集";
 "Get new episodes in your library" = "在你的资料库中获取新剧集";
+"Getting a code…" = "正在获取代码…";
 "GitHub" = "GitHub";
 "Google Cast" = "Google Cast";
 "Grid Size" = "网格大小";
@@ -341,6 +345,8 @@
 "October" = "十月";
 "Off" = "关闭";
 "Online" = "在线";
+"Open %@ on any device, sign in to your Google account, and enter this code." = "在任意设备上打开 %@，登录你的 Google 账号，然后输入此代码。";
+"Open Sign-In Page" = "打开登录页面";
 "Options" = "选项";
 "Organize" = "整理";
 "Organize…" = "整理…";
@@ -449,9 +455,12 @@
 "Shows a progress ring during long instrumental gaps" = "在较长的纯音乐间隔期间显示进度环";
 "Shuffle" = "随机播放";
 "Shuffle artist" = "随机播放艺人歌曲";
+"Sign In with a Code" = "使用代码登录";
+"Sign Out" = "退出登录";
 "Sign in to YouTube Music before uploading songs." = "上传歌曲前请先登录 YouTube Music。";
 "Sign in to report this comment." = "登录以举报此评论。";
 "Sign in to see your YouTube Music history." = "登录以查看 YouTube Music 历史记录。";
+"Signed In" = "已登录";
 "Similar" = "相似";
 "Similar to %@" = "与 %@ 相似";
 "Similar to this song" = "与此歌曲相似";
@@ -508,6 +517,7 @@
 "Sync this playlist with YouTube Music" = "将此播放列表与 YouTube Music 同步";
 "Syncs with your YouTube Music account. This cannot be changed later." = "与 YouTube Music 账户同步。此设置之后无法更改。";
 "System" = "系统默认";
+"TV Sign-In" = "电视登录";
 "Tells YouTube Music to recommend less like this" = "让 YouTube Music 减少推荐类似内容";
 "Template" = "模板";
 "Thanks for helping keep YouTube safe." = "感谢你帮助维护 YouTube 的安全。";
@@ -537,6 +547,7 @@
 "Treble Reducer" = "降低高音";
 "Trending" = "热门趋势";
 "Trending songs for you" = "为你推荐的热门歌曲";
+"Trop also asks the YouTube TV app for each song and plays its stream when it sounds better. A YouTube Premium account can get higher-quality audio this way." = "Trop 还会为每首歌询问 YouTube TV 应用，并在其音质更好时播放它的音频。YouTube Premium 账号可以通过这种方式获得更高音质。";
 "Trop checks subscribed podcasts a few times a day. Episodes found in the background download when you next open Trop." = "Trop 每天会检查几次已订阅的播客。在后台发现的剧集会在你下次打开 Trop 时下载。";
 "Try again later." = "请稍后重试。";
 "Turn Off" = "关闭";
@@ -571,6 +582,7 @@
 "Views" = "观看次数";
 "Violent or repulsive content" = "暴力或令人反感的内容";
 "Vocal" = "人声";
+"Waiting for You" = "等待你完成";
 "Waiting for login…" = "等待登录…";
 "Watching" = "观看中";
 "What's going on?" = "发生了什么？";

@@ -487,13 +487,6 @@ struct PodcastItem {
     var title: String
     var author: String?
     var thumbnailUrl: String?
-
-    static func from(_ renderer: [String: Any]) -> PodcastItem? {
-        guard let browseId = extractTwoRowBrowseId(renderer) else { return nil }
-        let title = InnerTubeJSON.runsText(renderer["title"] as? [String: Any]) ?? "Unknown"
-        let thumbnailUrl = extractTwoRowThumbnail(renderer)
-        return PodcastItem(browseId: browseId, title: title, thumbnailUrl: thumbnailUrl)
-    }
 }
 
 struct EpisodeItem {

@@ -197,12 +197,12 @@ final class HomeViewModel {
             isLoadingMore = true
             do {
                 let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
-                guard let (newSections, next) = HomePageParser.parseContinuationSections(from: json) else {
+                guard let next = YouTubeMusicHomeParser.continuation(in: json).map(HomePage.init) else {
                     isLoadingMore = false
                     break
                 }
-                homePage?.sections.append(contentsOf: newSections)
-                homePage?.continuation = next
+                homePage?.sections.append(contentsOf: next.sections)
+                homePage?.continuation = next.continuation
                 mergeSections()
                 isLoadingMore = false
             } catch {
@@ -222,7 +222,7 @@ final class HomeViewModel {
     private func fetchHomePage(generation: Int) async {
         do {
             let json = try await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home")
-            guard let page = HomePageParser.parseHomePage(from: json) else {
+            guard let page = YouTubeMusicHomeParser.page(in: json).map(HomePage.init) else {
                 if generation == loadGeneration {
                     error = InnerTubeError.decodingFailed
                 }
@@ -294,7 +294,7 @@ final class HomeViewModel {
                     params: chip?.params
                 )
                 guard !Task.isCancelled, generation == loadGeneration else { return }
-                if let page = HomePageParser.parseHomePage(from: json) {
+                if let page = YouTubeMusicHomeParser.page(in: json).map(HomePage.init) {
                     homePage?.sections = page.sections
                     // The filtered feed carries its own continuation; reusing
                     // the unfiltered one would page wrong sections in below.
@@ -321,9 +321,9 @@ final class HomeViewModel {
             defer { isLoadingMore = false }
             do {
                 let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
-                if let (newSections, newContinuation) = HomePageParser.parseContinuationSections(from: json) {
-                    homePage?.sections.append(contentsOf: newSections)
-                    homePage?.continuation = newContinuation
+                if let next = YouTubeMusicHomeParser.continuation(in: json).map(HomePage.init) {
+                    homePage?.sections.append(contentsOf: next.sections)
+                    homePage?.continuation = next.continuation
                     mergeSections()
                 }
             } catch {

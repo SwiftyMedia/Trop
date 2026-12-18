@@ -15,6 +15,7 @@ struct PlaylistMoreSheet: View {
     @State private var showEditAlert = false
     @State private var editedName = ""
     @State private var showOrganize = false
+    @State private var showAddToPlaylist = false
 
     var body: some View {
         SheetChrome {
@@ -47,6 +48,16 @@ struct PlaylistMoreSheet: View {
                     dismiss()
                 }
                 MenuDivider()
+                if !playlist.songs.isEmpty {
+                    MenuRow(
+                        icon: "text.badge.plus",
+                        title: "Add to Playlist",
+                        subtitle: "Add every song to another playlist"
+                    ) {
+                        showAddToPlaylist = true
+                    }
+                    MenuDivider()
+                }
                 MenuRow(
                     icon: "list.bullet",
                     title: "Add to Queue",
@@ -87,6 +98,9 @@ struct PlaylistMoreSheet: View {
         }
         .sheet(isPresented: $showOrganize) {
             PlaylistOrganizeSheet(playlistId: playlist.playlistId, playlistName: playlist.title)
+        }
+        .sheet(isPresented: $showAddToPlaylist) {
+            AddSongToPlaylistSheet(songs: playlist.songs, sourcePlaylistId: playlist.playlistId)
         }
         .textPrompt(
             "Rename Playlist",

@@ -36,6 +36,14 @@ struct DownloadSettingsView: View {
             }
 
             Section {
+                SettingsToggleRow("Download Videos", icon: "film", isOn: $settings.downloadVideos)
+            } header: {
+                Text("Videos")
+            } footer: {
+                Text("Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only.")
+            }
+
+            Section {
                 SettingsToggleRow("Auto-Download New Episodes", icon: "antenna.radiowaves.left.and.right", isOn: $settings.autoDownloadNewEpisodes)
             } header: {
                 Text("Podcasts")
@@ -48,6 +56,10 @@ struct DownloadSettingsView: View {
         .miniPlayerTracksScroll()
         .task { await refreshStats() }
         .onChange(of: downloadManager.persistedDownloadCount) { _, _ in
+            Task { await refreshStats() }
+        }
+        // A video is saved after its song was already counted
+        .onChange(of: downloadManager.activeDownloads.count) { _, _ in
             Task { await refreshStats() }
         }
     }

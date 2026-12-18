@@ -196,14 +196,14 @@ struct LyricsMenuSheet: View {
     }
 }
 
-/// Type-a-number offset editor laid out like Metrolist's ShowOffsetDialog:
+/// Type-a-number offset editor laid out as a dialog:
 /// big forward icon, bold title, centered value field with unit suffix and
 /// reset button, then a −/+ stepper slider. Changes apply live.
 struct LyricsOffsetSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.settingsStore) private var settings
 
-    /// Typed values may exceed the slider range, like Metrolist's ±9999ms.
+    /// Typed values may exceed the slider range, up to ±9999ms.
     private let typeLimit: Double = 10
     private let sliderRange: ClosedRange<Double> = -3...3
 
@@ -360,8 +360,8 @@ struct LyricsOffsetSheet: View {
 
 // MARK: - Edit Lyrics
 
-/// Multiline editor pre-filled with the active lyrics, like Metrolist's
-/// TextFieldDialog. Saving stores the text as the song's manual lyrics.
+/// Multiline editor pre-filled with the active lyrics.
+/// Saving stores the text as the song's manual lyrics.
 struct EditLyricsSheet: View {
     let videoId: String
     let songTitle: String
@@ -400,8 +400,8 @@ struct EditLyricsSheet: View {
 
 // MARK: - Search Lyrics
 
-/// Query editor + provider results list, mirroring Metrolist's search dialog
-/// and ListDialog (2-line previews, provider caption, sync badge).
+/// Query editor + provider results list
+/// (2-line previews, provider caption, sync badge).
 struct SearchLyricsSheet: View {
     let videoId: String
     let defaultTitle: String
@@ -537,7 +537,7 @@ struct SearchLyricsSheet: View {
         }
     }
 
-    /// Opens a web search for the query, like Metrolist's ACTION_WEB_SEARCH.
+    /// Opens a web search for the query.
     private func searchOnline() {
         let text = "\(titleField) lyrics".trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }

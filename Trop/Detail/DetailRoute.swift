@@ -15,7 +15,7 @@ enum DetailRoute: Hashable, Identifiable {
         switch self {
         case .album(let browseId): return "album_\(browseId)"
         case .artist(let browseId): return "artist_\(browseId)"
-        case .playlist(let playlistId): return "playlist_\(playlistId)"
+        case .playlist(let playlistId, _): return "playlist_\(playlistId)"
         case .podcast(let browseId): return "podcast_\(browseId)"
         case .autoPlaylist(let route): return "autoPlaylist_\(String(describing: route))"
         case .history: return "history"
@@ -27,7 +27,8 @@ enum DetailRoute: Hashable, Identifiable {
 
     case album(browseId: String)
     case artist(browseId: String)
-    case playlist(playlistId: String)
+    /// `title`, when the opener knows it, shows in the top bar before the playlist loads
+    case playlist(playlistId: String, title: String? = nil)
     case podcast(browseId: String)
     case autoPlaylist(AutoPlaylistRoute)
     case history
@@ -46,8 +47,8 @@ struct DetailRouteDestinationView: View {
             AlbumDetailView(browseId: browseId)
         case .artist(let browseId):
             ArtistDetailView(browseId: browseId)
-        case .playlist(let playlistId):
-            PlaylistDetailView(playlistId: playlistId)
+        case .playlist(let playlistId, let title):
+            PlaylistDetailView(playlistId: playlistId, title: title)
         case .podcast(let browseId):
             PodcastDetailView(browseId: browseId)
         case .autoPlaylist(let autoRoute):
@@ -67,6 +68,15 @@ struct DetailRouteDestinationView: View {
 enum AutoPlaylistRoute: Hashable {
     case likedSongs
     case topSongs(limit: Int)
+    case uploaded
+
+    var title: String {
+        switch self {
+        case .likedSongs: "Liked Songs"
+        case .topSongs(let limit): "My Top \(limit)"
+        case .uploaded: "Uploaded"
+        }
+    }
 }
 
 /// Dispatches a tapped `YTItem` to playback or a pushed detail route.
@@ -78,7 +88,7 @@ enum YTItemRouter {
         case .song, .episode: return nil
         case .album(let a): return .album(browseId: a.browseId)
         case .artist(let a): return .artist(browseId: a.browseId)
-        case .playlist(let p): return .playlist(playlistId: p.id)
+        case .playlist(let p): return .playlist(playlistId: p.id, title: p.title)
         case .podcast(let p): return .podcast(browseId: p.browseId)
         }
     }

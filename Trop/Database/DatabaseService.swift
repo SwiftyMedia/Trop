@@ -315,18 +315,28 @@ extension DatabaseService {
 
     func fetchAllLikedSongs(sort: LibrarySongSort = .recentlyAdded) async throws -> [SongEntity] {
         try await pool().read { db in
-            var request = SongEntity.filter(Column("liked") == true)
-            switch sort {
-            case .title:
-                request = request.order(Column("title").asc)
-            case .artist:
-                request = request.order(Column("artist_name").asc, Column("title").asc)
-            case .recentlyAdded:
-                request = request.order(Column("create_date").desc)
-            case .mostPlayed:
-                request = request.order(Column("total_play_time").desc)
-            }
-            return try request.fetchAll(db)
+            try Self.sorted(SongEntity.filter(Column("liked") == true), by: sort).fetchAll(db)
+        }
+    }
+
+    /// The account's YouTube Music uploads still in its library
+    func fetchUploadedSongs(sort: LibrarySongSort = .title) async throws -> [SongEntity] {
+        try await pool().read { db in
+            let uploads = SongEntity.filter(Column("is_uploaded") == true && Column("in_library") != nil)
+            return try Self.sorted(uploads, by: sort).fetchAll(db)
+        }
+    }
+
+    private static func sorted(_ request: QueryInterfaceRequest<SongEntity>, by sort: LibrarySongSort) -> QueryInterfaceRequest<SongEntity> {
+        switch sort {
+        case .title:
+            return request.order(Column("title").asc)
+        case .artist:
+            return request.order(Column("artist_name").asc, Column("title").asc)
+        case .recentlyAdded:
+            return request.order(Column("create_date").desc)
+        case .mostPlayed:
+            return request.order(Column("total_play_time").desc)
         }
     }
 

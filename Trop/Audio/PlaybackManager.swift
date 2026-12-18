@@ -97,7 +97,7 @@ actor PlaybackManager {
     /// Runs the client fallback chain for playback. Only called once per
     /// videoId by `resolveAndPlay`, which owns the in-flight dedup entry.
     private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
-        var request = StreamResolveRequest.playback(videoId: videoId)
+        var request = await streamRequest(videoId: videoId, forDownload: false)
         request.options.audioQuality = SettingsStore.shared.audioQuality
         // Skip the URL check for recently good clients; NowPlaying re-resolves a dead URL
         request.policy.trustRecentlyValidatedClients = true
@@ -133,6 +133,17 @@ actor PlaybackManager {
         )
         await publishVideoAvailability(result: result, videoId: videoId, rowType: queueSong?.musicVideoType)
         await LyricsService.shared.refresh(videoId: videoId)
+    }
+
+    /// The normal chain, or the signed-in web client alone for the account's uploads
+    private func streamRequest(videoId: String, forDownload: Bool) async -> StreamResolveRequest {
+        var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        let queued = await queueSong(for: videoId)
+        let isUpload = await MainActor.run {
+            UploadLibrary.isUploadedTrack(queued) || UploadLibrary.shared.isUploaded(videoId)
+        }
+        if isUpload { request.chain = ClientFallbackChain.uploads }
+        return request
     }
 
     private func clearInflight(key: String) {
@@ -254,7 +265,7 @@ actor PlaybackManager {
     }
 
     private func resolveFromNetwork(videoId: String, preferredFormat: Format?, forDownload: Bool) async throws -> PlaybackResult {
-        var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        var request = await streamRequest(videoId: videoId, forDownload: forDownload)
         request.policy.trustRecentlyValidatedClients = !forDownload
         request.options.preferredFormat = preferredFormat
         request.options.audioQuality = SettingsStore.shared.audioQuality

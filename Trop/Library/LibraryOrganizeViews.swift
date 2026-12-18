@@ -330,7 +330,7 @@ struct PlaylistFolderView: View {
                     spacing: 16
                 ) {
                     ForEach(settings.libraryCollectionSort.sorted(playlists, name: \.name, added: \.bookmarkedAt), id: \.id) { playlist in
-                        NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id)) {
+                        NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id, title: playlist.name)) {
                             LibraryPlaylistCell(
                                 playlist: playlist,
                                 organization: organization,

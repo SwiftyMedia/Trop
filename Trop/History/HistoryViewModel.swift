@@ -48,7 +48,7 @@ final class HistoryView {
             let total = page.sections.reduce(0) { $0 + $1.items.count }
             Log.historyView.notice("Remote history: \(page.sections.count) sections, \(total) items")
             remoteSections = page.sections.map { section in
-                (section.title, section.items.map { Self.songItem(from: $0.song) })
+                (section.title, section.items.map { SongItem(history: $0.song) })
             }
         } catch {
             Log.historyView.error("Failed to load remote history: \(error)")
@@ -97,11 +97,12 @@ final class HistoryView {
         }
         await loadLocal()
     }
+}
 
-    // MARK: - Remote history parse
-
-    private static func songItem(from song: ParsedSong) -> SongItem {
-        SongItem(
+extension SongItem {
+    /// A row of the account's YouTube Music history
+    init(history song: ParsedSong) {
+        self.init(
             videoId: song.videoId,
             title: song.title,
             artists: song.artists.enumerated().map { index, name in

@@ -126,7 +126,7 @@ actor LyricsManager {
         let candidates = await enabledProviderIDs().compactMap { LyricsProviderRegistry.provider(for: $0) }
         guard !candidates.isEmpty else { throw LyricsError.notFound }
 
-        // Metrolist uses the configured provider order as a real fallback
+        // The configured provider order is a real fallback
         // chain. Concurrent requests made a slow, weak match win over a
         // better provider because Trop selected only by array position after
         // all responses arrived.

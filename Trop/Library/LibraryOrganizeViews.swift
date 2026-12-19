@@ -151,7 +151,7 @@ struct PlaylistOrganizeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 coverSection
                 folderSection
                 Section {

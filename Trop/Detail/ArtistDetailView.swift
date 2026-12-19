@@ -535,7 +535,7 @@ struct ArtistDetailView: View {
                     Button(action: { shufflePlay(artist) }, label: {
                         Image(systemName: "shuffle")
                             .font(.title3.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(settings.onAccentColor)
                             .frame(width: 52, height: 52)
                             .background(Circle().fill(settings.accentColor))
                     })

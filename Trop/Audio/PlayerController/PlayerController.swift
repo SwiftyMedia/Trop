@@ -450,20 +450,27 @@ extension PlayerController {
         let stepsPerUnit = (1 / Self.songSpeedStep).rounded()
         let snapped = (speed * stepsPerUnit).rounded() / stepsPerUnit
         SettingsStore.shared.songPlaybackSpeed = min(range.upperBound, max(range.lowerBound, snapped))
-        applyRate()
+        applySongRate()
     }
 
     /// Song pitch in semitones, kept apart from the speed unless they're linked
     func setSongPitch(_ semitones: Int) {
         let range = Self.songPitchRange
         SettingsStore.shared.songPitch = min(range.upperBound, max(range.lowerBound, semitones))
-        applyRate()
+        applySongRate()
     }
 
     /// Links song pitch to speed, like a record played faster
     func setSongSpeedPitchLinked(_ linked: Bool) {
         SettingsStore.shared.songSpeedPitchLinked = linked
+        applySongRate()
+    }
+
+    private func applySongRate() {
+        let before = appliedRate
         applyRate()
+        guard appliedRate != before else { return }
+        CrossfadeController.shared.cancelFade(reason: "speed or pitch changed")
     }
 
     /// Speed, pitch and lock-screen skip buttons for a song or an episode

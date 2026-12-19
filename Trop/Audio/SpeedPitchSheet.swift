@@ -16,7 +16,7 @@ struct SpeedPitchSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 speedSection
                 pitchSection
                 linkSection
@@ -80,7 +80,8 @@ struct SpeedPitchSheet: View {
             : Text("Changes how fast songs play without changing their key.")
         // CrossfadeController skips fades unless the speed is 1×
         guard settings.crossfadeSeconds > 0, speed != 1 else { return base }
-        return base + Text(verbatim: " ") + Text("Crossfade is off until the speed is back to 1×.")
+        let note = Text("Crossfade is off until the speed is back to 1×.")
+        return Text("\(base) \(note)")
     }
 
     private var linkSection: some View {

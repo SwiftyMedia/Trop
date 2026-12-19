@@ -14,6 +14,8 @@ struct ThemePalette {
     let id: String
     /// Buttons, toggles, selection and links
     let accent: Color
+    /// Labels and icons on an accent fill
+    let onAccent: Color
     /// Plain screens such as Home, Library and detail pages
     let background: Color
     /// Behind grouped lists such as Settings
@@ -39,8 +41,10 @@ struct ThemePalette {
         let darkSecondary = TonalPalette(hue: hue, chroma: 24)
         let darkNeutral = TonalPalette(hue: hue, chroma: 14)
 
-        // Dark accent sits at tone 60 rather than Material's 80 so white labels on it stay readable
+        // Dark accent sits at tone 60 rather than Material's 80, so it stays a strong color for links and fills
         accent = Self.color(light: primary.tone(40), dark: primary.tone(60))
+        // Tone 50 apart from the accent gives at least 4.5:1, which white on the dark accent misses
+        onAccent = Self.color(light: .white, dark: primary.tone(10))
         background = Self.color(light: lightNeutral.tone(95), dark: darkNeutral.tone(8))
         groupedBackground = Self.color(light: lightNeutral.tone(93, chromaScale: 1.12), dark: darkNeutral.tone(8))
         groupedRow = Self.color(light: lightNeutral.tone(98, chromaScale: 0.5), dark: darkNeutral.tone(14, chromaScale: 1.15))

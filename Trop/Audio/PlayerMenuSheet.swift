@@ -87,15 +87,17 @@ struct PlayerMenuSheet: View {
                     MenuDivider()
                     // Episodes keep their own speed button in the player
                     if !NowPlaying.shared.isPodcastEpisode {
+                        let isCasting = CastController.shared.isCasting
                         MenuRow(
                             icon: "gauge.with.dots.needle.67percent",
                             title: "Speed & Pitch",
-                            subtitle: SpeedPitchSheet.status(
+                            subtitle: isCasting ? "Not available while casting" : SpeedPitchSheet.status(
                                 speed: settings.songPlaybackSpeed,
                                 pitch: settings.songPitch,
                                 linked: settings.songSpeedPitchLinked
                             )
                         ) { showSpeedPitch = true }
+                        .disabled(isCasting)
                         MenuDivider()
                     }
                     MenuRow(

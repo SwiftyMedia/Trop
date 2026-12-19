@@ -95,7 +95,7 @@ struct LibraryFolderCell: View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(.secondarySystemFill))
+                    .fill(Color.themed(\.fill, else: Color(.secondarySystemFill)))
                     .aspectRatio(1, contentMode: .fill)
                 Image(systemName: "folder.fill")
                     .font(.largeTitle)
@@ -151,7 +151,7 @@ struct PlaylistOrganizeSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 coverSection
                 folderSection
                 Section {

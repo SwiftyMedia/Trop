@@ -22,6 +22,17 @@ struct DetectedCrop {
     let y: Int
 }
 
+// MARK: - PlaybackRate
+
+/// Speed and pitch as mpv takes them
+struct PlaybackRate: Equatable, Sendable {
+    var speed: Double
+    /// Pitch factor on top of the speed; mpv resamples by it, then scaletempo2 puts the tempo back
+    var pitch: Double
+    /// Off resamples for the speed too, like a record played faster, so nothing is time-stretched
+    var pitchCorrection: Bool
+}
+
 // MARK: - PlayerController
 
 @MainActor
@@ -116,9 +127,16 @@ final class PlayerController {
     private(set) var currentStream: (videoId: String?, url: String)?
     var audioFilterChain: String { appliedAudioFilterChain ?? "" }
     private var metalCommandQueue: MTLCommandQueue?
-    /// mpv `speed`, podcasts only; pitch is kept (`audio-pitch-correction`)
+    /// mpv `speed`, the real tempo
     private(set) var playbackSpeed: Double = 1
+    /// mpv `pitch` factor on top of the speed; 1 while linked, as the speed then moves the pitch itself
+    private(set) var playbackPitch: Double = 1
+    /// Speed, pitch and pitch correction as last set on mpv
+    private var appliedRate: PlaybackRate?
     static let podcastSpeeds: [Double] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
+    static let songSpeedRange: ClosedRange<Double> = 0.5...2
+    static let songSpeedStep = 0.05
+    static let songPitchRange: ClosedRange<Int> = -12...12
     static let skipBackwardSeconds: TimeInterval = 15
     static let skipForwardSeconds: TimeInterval = 30
 
@@ -419,17 +437,47 @@ extension PlayerController {
         updateNowPlayingProgress()
     }
 
-    /// Podcast speed; songs stay at 1×
+    /// Podcast speed; songs have their own
     func setPodcastSpeed(_ speed: Double) {
-        let clamped = min(3, max(0.5, speed))
-        SettingsStore.shared.podcastPlaybackSpeed = clamped
-        if NowPlaying.shared.isPodcastEpisode { applySpeed(clamped) }
+        SettingsStore.shared.podcastPlaybackSpeed = min(3, max(0.5, speed))
+        applyRate()
     }
 
-    /// Speed and lock-screen skip buttons for a song or an episode
+    /// Song speed, snapped to the slider's step
+    func setSongSpeed(_ speed: Double) {
+        let range = Self.songSpeedRange
+        // Dividing keeps steps such as 1.25 exact
+        let stepsPerUnit = (1 / Self.songSpeedStep).rounded()
+        let snapped = (speed * stepsPerUnit).rounded() / stepsPerUnit
+        SettingsStore.shared.songPlaybackSpeed = min(range.upperBound, max(range.lowerBound, snapped))
+        applySongRate()
+    }
+
+    /// Song pitch in semitones, kept apart from the speed unless they're linked
+    func setSongPitch(_ semitones: Int) {
+        let range = Self.songPitchRange
+        SettingsStore.shared.songPitch = min(range.upperBound, max(range.lowerBound, semitones))
+        applySongRate()
+    }
+
+    /// Links song pitch to speed, like a record played faster
+    func setSongSpeedPitchLinked(_ linked: Bool) {
+        SettingsStore.shared.songSpeedPitchLinked = linked
+        applySongRate()
+    }
+
+    private func applySongRate() {
+        let before = appliedRate
+        applyRate()
+        guard appliedRate != before else { return }
+        CrossfadeController.shared.cancelFade(reason: "speed or pitch changed")
+    }
+
+    /// Speed, pitch and lock-screen skip buttons for a song or an episode
     func applyContentKind() {
         let isEpisode = NowPlaying.shared.isPodcastEpisode
-        applySpeed(isEpisode ? SettingsStore.shared.podcastPlaybackSpeed : 1)
+        applyRate()
+        applyPlaybackSettings()
         let center = MPRemoteCommandCenter.shared()
         // iOS shows skip buttons instead of previous/next while these are on
         center.skipForwardCommand.isEnabled = isEpisode
@@ -437,19 +485,69 @@ extension PlayerController {
         center.changePlaybackRateCommand.isEnabled = isEpisode
     }
 
-    private func applySpeed(_ speed: Double) {
+    /// Semitones as mpv's pitch factor
+    static func pitchFactor(semitones: Double) -> Double {
+        pow(2, semitones / 12)
+    }
+
+    /// The saved speed and pitch for what's playing; episodes keep their key
+    private func currentRate() -> PlaybackRate {
+        let settings = SettingsStore.shared
+        if NowPlaying.shared.isPodcastEpisode {
+            return PlaybackRate(speed: settings.podcastPlaybackSpeed, pitch: 1, pitchCorrection: true)
+        }
+        if settings.songSpeedPitchLinked {
+            return PlaybackRate(speed: settings.songPlaybackSpeed, pitch: 1, pitchCorrection: false)
+        }
+        let pitch = Self.pitchFactor(semitones: Double(settings.songPitch))
+        return PlaybackRate(speed: settings.songPlaybackSpeed, pitch: pitch, pitchCorrection: true)
+    }
+
+    /// Sets only what changed, so dragging a linked speed never passes through scaletempo2
+    private func applyRate() {
+        let rate = currentRate()
+        guard rate != appliedRate else { return }
+        let previous = appliedRate
         // nil until mpv starts; startMpv applies the content kind
-        guard let ok = withMpv({ mpv -> Bool in
-            var value = speed
-            return mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &value) >= 0
-        }) else { return }
-        guard ok else {
-            Log.player.error("Failed to set playback speed \(speed)")
+        guard let result = withMpv({ mpv in Self.setRate(rate, over: previous, on: mpv) }) else { return }
+        guard result.ok else {
+            Log.player.error("Failed to set rate: \(result.readback)")
+            appliedRate = nil
             return
         }
-        guard playbackSpeed != speed else { return }
-        playbackSpeed = speed
+        Log.player.info("RATE \(result.readback)")
+        appliedRate = rate
+        playbackPitch = rate.pitch
+        guard playbackSpeed != rate.speed else { return }
+        playbackSpeed = rate.speed
         updateNowPlayingProgress()
+    }
+
+    /// Sets what changed and reads all three back for the log
+    nonisolated private static func setRate(
+        _ rate: PlaybackRate,
+        over previous: PlaybackRate?,
+        on mpv: OpaquePointer
+    ) -> (ok: Bool, readback: String) {
+        var ok = true
+        if previous?.pitch != rate.pitch {
+            var value = rate.pitch
+            ok = mpv_set_property(mpv, "pitch", MPV_FORMAT_DOUBLE, &value) >= 0 && ok
+        }
+        if previous?.pitchCorrection != rate.pitchCorrection {
+            let flag = rate.pitchCorrection ? "yes" : "no"
+            ok = mpv_set_property_string(mpv, "audio-pitch-correction", flag) >= 0 && ok
+        }
+        if previous?.speed != rate.speed {
+            var value = rate.speed
+            ok = mpv_set_property(mpv, "speed", MPV_FORMAT_DOUBLE, &value) >= 0 && ok
+        }
+        let readback = ["speed", "pitch", "audio-pitch-correction"].map { name in
+            guard let value = mpv_get_property_string(mpv, name) else { return "\(name)=?" }
+            defer { mpv_free(value) }
+            return "\(name)=\(String(cString: value))"
+        }
+        return (ok, readback.joined(separator: " "))
     }
 
     /// Saved volume times the crossfade gain
@@ -569,7 +667,7 @@ extension PlayerController {
 
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                self.applyPlaybackSettings()
+                // Also applies the audio filters
                 self.applyContentKind()
                 if let url = self.pendingURL {
                     self.pendingURL = nil

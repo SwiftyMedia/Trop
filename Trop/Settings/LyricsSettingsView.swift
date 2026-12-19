@@ -13,7 +13,7 @@ struct LyricsSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 ForEach(LyricsProviderRegistry.all, id: \.id) { provider in
                     Toggle(isOn: Binding(

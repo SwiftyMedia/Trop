@@ -40,6 +40,8 @@ final class CrossfadeController {
         let nextVideoId: String
         let url: String
         let start: TimeInterval
+        /// Main player's pitch when loaded, so a change reloads the tail
+        let pitch: Double
         let token: Int
         var isLoaded = false
         /// Next song resolved, so it loads before the muted original ends
@@ -193,19 +195,22 @@ final class CrossfadeController {
         // Reload only if the start moved a lot (SponsorBlock segments arrived)
         return prime.videoId == plan.videoId && prime.nextVideoId == plan.nextVideoId
             && prime.url == plan.url && abs(prime.start - plan.fadeStart) < 3
+            && prime.pitch == PlayerController.shared.playbackPitch
     }
 
     private func prime(_ plan: Plan) {
         token += 1
         let token = token
+        let pitch = PlayerController.shared.playbackPitch
         phase = .primed(Prime(
-            videoId: plan.videoId, nextVideoId: plan.nextVideoId, url: plan.url, start: plan.fadeStart, token: token
+            videoId: plan.videoId, nextVideoId: plan.nextVideoId, url: plan.url, start: plan.fadeStart,
+            pitch: pitch, token: token
         ))
         Log.crossfade.info("Priming tail for \(plan.videoId) at \(Int(plan.fadeStart))s, fade \(Int(plan.fade))s")
         tail.load(
             url: plan.url,
             start: plan.fadeStart,
-            audioFilters: PlayerController.shared.audioFilterChain,
+            sound: TailSound(filters: PlayerController.shared.audioFilterChain, pitch: pitch),
             volume: Self.mpvVolume(gain: 1),
             token: token
         )
@@ -374,6 +379,12 @@ private enum TailEvent: Sendable {
     case wentIdle
 }
 
+/// The main player's filters and pitch, so the tail sounds the same (fades only run at 1×)
+private struct TailSound: Sendable {
+    let filters: String
+    let pitch: Double
+}
+
 /// The second mpv instance; mpv calls go through a serial queue, events are read on their own thread
 private final class CrossfadeTail: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.686udjie.Trop.crossfadeTail")
@@ -388,12 +399,14 @@ private final class CrossfadeTail: @unchecked Sendable {
     }
 
     /// Loads `url` paused at `start`
-    func load(url: String, start: TimeInterval, audioFilters: String, volume: Double, token: Int) {
+    func load(url: String, start: TimeInterval, sound: TailSound, volume: Double, token: Int) {
         queue.async { [weak self] in
             guard let self, let mpv = self.ensureHandle() else { return }
             self.pendingToken = token
             mpv_set_property_string(mpv, "pause", "yes")
-            mpv_set_property_string(mpv, "af", audioFilters)
+            mpv_set_property_string(mpv, "af", sound.filters)
+            var pitchValue = sound.pitch
+            mpv_set_property(mpv, "pitch", MPV_FORMAT_DOUBLE, &pitchValue)
             var vol = volume
             mpv_set_property(mpv, "volume", MPV_FORMAT_DOUBLE, &vol)
             let args = ["loadfile", url, "replace", "-1", "start=\(String(format: "%.3f", start))"]

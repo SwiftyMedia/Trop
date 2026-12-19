@@ -265,7 +265,9 @@ struct AddSongToPlaylistSheet: View {
             .buttonStyle(.plain)
             .disabled(working.contains(playlist.id))
             .accessibilityHint(containing.contains(playlist.id) ? Text("Removes from this playlist") : Text("Adds to this playlist"))
+            .listRowBackground(SettingsStore.shared.palette?.groupedRow)
         }
+        .themedBackground(grouped: true)
     }
 
     private func loadPlaylists() async {

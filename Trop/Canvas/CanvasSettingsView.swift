@@ -20,7 +20,7 @@ struct CanvasSettingsView: View {
 
     var body: some View {
         @Bindable var settings = settings
-        List {
+        ThemedList {
             Section {
                 if isLoggedIn {
                     HStack(spacing: 14) {

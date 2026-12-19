@@ -35,7 +35,7 @@ struct SleepTimerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 if timer.isActive {
                     activeSection
                 }

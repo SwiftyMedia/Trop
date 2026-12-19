@@ -31,7 +31,7 @@ struct ActiveDownloadRow: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.themed(\.groupedRow, else: Color(.secondarySystemGroupedBackground)))
         )
         .task { await loadMetadata() }
     }
@@ -87,7 +87,7 @@ struct ActiveDownloadRow: View {
     private var downloadRing: some View {
         ZStack {
             Circle()
-                .fill(Color(.systemBackground))
+                .fill(Color.themed(\.background, else: Color(.systemBackground)))
                 .frame(width: 22, height: 22)
             Circle()
                 .trim(from: 0, to: progress)

@@ -74,6 +74,9 @@
 "Cancel" = "Cancel";
 "Canvas" = "Canvas";
 "Center" = "Center";
+"Changes how fast songs play without changing their key." = "Changes how fast songs play without changing their key.";
+"Changes how fast songs play. The key moves with it." = "Changes how fast songs play. The key moves with it.";
+"Changes the key in semitones (12 is an octave) without changing the speed." = "Changes the key in semitones (12 is an octave) without changing the speed.";
 "Child abuse" = "Child abuse";
 "Choose from Photos" = "Choose from Photos";
 "Choose how the app follows your device appearance." = "Choose how the app follows your device appearance.";
@@ -125,6 +128,7 @@
 "Create one below to start collecting songs." = "Create one below to start collecting songs.";
 "Create playlist" = "Create playlist";
 "Crossfade" = "Crossfade";
+"Crossfade is off until the speed is back to 1×." = "Crossfade is off until the speed is back to 1×.";
 "Custom covers are stored on this device only." = "Custom covers are stored on this device only.";
 "Customize Radio" = "Customize Radio";
 "Custom…" = "Custom…";
@@ -193,6 +197,7 @@
 "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album." = "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album.";
 "Failed to report comment" = "Failed to report comment";
 "Fans Also Like" = "Fans Also Like";
+"Faster" = "Faster";
 "Featured" = "Featured";
 "Featured playlists" = "Featured playlists";
 "Featured playlists for you" = "Featured playlists for you";
@@ -204,6 +209,7 @@
 "Folder" = "Folder";
 "Folder name" = "Folder name";
 "Folder options" = "Folder options";
+"Follows the speed while Link Pitch to Speed is on." = "Follows the speed while Link Pitch to Speed is on.";
 "Forgotten Favorites" = "Forgotten Favorites";
 "Forward 30 seconds" = "Forward 30 seconds";
 "From the Community" = "From the Community";
@@ -225,6 +231,7 @@
 "Hide from Library" = "Hide from Library";
 "High" = "High";
 "High (128–192 kbps)" = "High (128–192 kbps)";
+"Higher" = "Higher";
 "Hip-Hop" = "Hip-Hop";
 "History" = "History";
 "Home" = "Home";
@@ -252,6 +259,7 @@
 "Light" = "Light";
 "Like" = "Like";
 "Liked Songs" = "Liked Songs";
+"Link Pitch to Speed" = "Link Pitch to Speed";
 "Links" = "Links";
 "Listen together" = "Listen together";
 "Listening" = "Listening";
@@ -274,6 +282,7 @@
 "Long-press a playlist in your library and choose Organize to move it here." = "Long-press a playlist in your library and choose Organize to move it here.";
 "Loudness" = "Loudness";
 "Low" = "Low";
+"Lower" = "Lower";
 "Lyric Offset" = "Lyric Offset";
 "Lyrics" = "Lyrics";
 "Lyrics Alignment" = "Lyrics Alignment";
@@ -283,6 +292,8 @@
 "March" = "March";
 "Mark as Played" = "Mark as Played";
 "Mark as Unplayed" = "Mark as Unplayed";
+"Match Artwork" = "Match Artwork";
+"Match Artwork colors the whole app from the playing song's artwork." = "Match Artwork colors the whole app from the playing song's artwork.";
 "Maximum number of characters exceeded" = "Maximum number of characters exceeded";
 "May" = "May";
 "Medium" = "Medium";
@@ -332,6 +343,8 @@
 "No similar tracks" = "No similar tracks";
 "No songs found" = "No songs found";
 "None" = "None";
+"Normal" = "Normal";
+"Not available while casting" = "Not available while casting";
 "Not logged in" = "Not logged in";
 "Nothing Blocked" = "Nothing Blocked";
 "Nothing here" = "Nothing here";
@@ -352,6 +365,9 @@
 "Persist Queue" = "Persist Queue";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches.";
 "Pin to Quick Picks" = "Pin to Quick Picks";
+"Pitch" = "Pitch";
+"Pitch %@" = "Pitch %@";
+"Pitch rises and falls with the speed, like a record. Nothing is time-stretched, so the sound stays clean." = "Pitch rises and falls with the speed, like a record. Nothing is time-stretched, so the sound stays clean.";
 "Play" = "Play";
 "Play All" = "Play All";
 "Play Next" = "Play Next";
@@ -465,6 +481,7 @@
 "Skips non-music parts of music videos, like talking intros, skits and long outros." = "Skips non-music parts of music videos, like talking intros, skits and long outros.";
 "Sleep" = "Sleep";
 "Sleep Timer" = "Sleep Timer";
+"Slower" = "Slower";
 "Solid" = "Solid";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";
@@ -477,6 +494,8 @@
 "Sound" = "Sound";
 "Source" = "Source";
 "Spam or misleading" = "Spam or misleading";
+"Speed" = "Speed";
+"Speed & Pitch" = "Speed & Pitch";
 "Speed Dial" = "Speed Dial";
 "SponsorBlock" = "SponsorBlock";
 "Spotify Canvas" = "Spotify Canvas";
@@ -562,6 +581,7 @@
 "Uploading…" = "Uploading…";
 "Use cellular data" = "Use cellular data";
 "Use “Never Play This Song” or “Block Artist” in a song's menu." = "Use “Never Play This Song” or “Block Artist” in a song's menu.";
+"Used when the artwork has no color." = "Used when the artwork has no color.";
 "User Status" = "User Status";
 "V-Shape" = "V-Shape";
 "Variety" = "Variety";

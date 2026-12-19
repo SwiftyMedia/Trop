@@ -77,7 +77,7 @@ struct SettingsPickerRow<T: SettingsOption>: View {
                 Text(LocalizedStringKey(title))
             }
         }
-        .id(settings.accentName)
+        .id(settings.accentIdentity)
         .tint(settings.accentColor)
     }
 }

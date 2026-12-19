@@ -79,7 +79,7 @@ struct AsyncImageView: View {
             .scaledToFit()
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGray6))
+            .background(Color.themed(\.fill, else: Color(.systemGray6)))
     }
 }
 

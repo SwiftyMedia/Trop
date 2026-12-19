@@ -16,7 +16,7 @@ struct LyricsProviderOrderView: View {
     }
 
     var body: some View {
-        List {
+        ThemedList {
             ForEach(providers, id: \.id) { provider in
                 Text(provider.name)
             }

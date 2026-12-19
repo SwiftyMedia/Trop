@@ -60,7 +60,7 @@ private struct CapsuleFillButtonStyle: ButtonStyle {
             .foregroundStyle(tint)
             .padding(.horizontal, 16)
             .frame(minHeight: 48)
-            .background(Color(.tertiarySystemFill), in: Capsule())
+            .background(Color.themed(\.tonalFill, else: Color(.tertiarySystemFill)), in: Capsule())
             .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.6 : 1)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)

@@ -33,10 +33,10 @@ struct FilterChipBar<Item, ID: Hashable>: View {
                                 Capsule()
                                     .fill(isSelected(item)
                                         ? settings.accentColor
-                                        : Color(.systemGray5))
+                                        : Color.themed(\.tonalFill, else: Color(.systemGray5)))
                             )
                             .foregroundColor(isSelected(item)
-                                ? .white
+                                ? settings.onAccentColor
                                 : .primary)
                     }
                     .buttonStyle(.plain)

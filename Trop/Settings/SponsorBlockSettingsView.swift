@@ -11,7 +11,7 @@ struct SponsorBlockSettingsView: View {
     @State private var enabled = SponsorBlock.isEnabled
 
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 Toggle("Skip Segments", isOn: $enabled)
             } footer: {

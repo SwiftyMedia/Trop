@@ -37,6 +37,7 @@ extension View {
     func appSheetChrome(_ detents: Set<PresentationDetent> = [.medium, .large]) -> some View {
         presentationDetents(detents)
             .presentationDragIndicator(.visible)
+            .themedSheet()
     }
 }
 

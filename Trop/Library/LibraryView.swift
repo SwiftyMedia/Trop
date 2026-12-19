@@ -145,6 +145,7 @@ struct LibraryView: View {
                 }
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .themedBackground()
             .navigationTitle("Library")
             .navigationBarTitleDisplayMode(.large)
             .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search your library"))
@@ -706,7 +707,7 @@ struct CreatePlaylistDialog: View {
                 .padding(.vertical, 12)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color(.systemGray6))
+                        .fill(Color.themed(\.fill, else: Color(.systemGray6)))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -762,7 +763,7 @@ struct CreatePlaylistDialog: View {
                         .padding(.vertical, 12)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color(.systemGray6))
+                                .fill(Color.themed(\.fill, else: Color(.systemGray6)))
                         )
                 })
                 .buttonStyle(.plain)
@@ -808,7 +809,7 @@ struct CreatePlaylistDialog: View {
         .frame(width: 320)
         .background(
             RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(Color(.systemBackground))
+                .fill(Color.themed(\.background, else: Color(.systemBackground)))
         )
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .shadow(color: .black.opacity(0.15), radius: 30, y: 10)

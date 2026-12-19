@@ -33,12 +33,13 @@ struct SheetChrome<Content: View>: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .themedSheet()
     }
 }
 
-/// Translucent fill for sections and tiles on a glass sheet, letting the glass show through
+/// Fill for sections and tiles: translucent on the glass sheet, the theme's row color on a themed one; read it in `body`
 enum SheetSurface {
-    static let fill = Color(.tertiarySystemFill)
+    static var fill: Color { .themed(\.groupedRow, else: Color(.tertiarySystemFill)) }
 }
 
 /// Rounded section of menu rows with no spacing, like an iOS 26 inset-grouped list; separate rows with `MenuDivider`

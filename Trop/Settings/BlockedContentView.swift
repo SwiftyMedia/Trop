@@ -12,7 +12,7 @@ struct BlockedContentView: View {
     private let blockList = BlockList.shared
 
     var body: some View {
-        List {
+        ThemedList {
             if blockList.isEmpty {
                 ContentUnavailableView(
                     "Nothing Blocked",

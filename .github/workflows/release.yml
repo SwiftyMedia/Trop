@@ -26,7 +26,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6.0.2
         with:
-          # Full history so post-release rebase/push cannot drop earlier bot commits.
+          # Full history and tags: the release notes list commits since the last tag, and the
+          # post-release rebase/push cannot drop earlier bot commits.
           fetch-depth: 0
 
       - name: Calculate release version
@@ -141,30 +142,34 @@ jobs:
           CURRENT_PROJECT_VERSION: ${{ github.run_number }}
           MARKETING_VERSION: ${{ steps.version.outputs.version }}
 
-      - name: Generate release notes from changes
+      - name: Write the release notes
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
-          PREVIOUS_VERSION: ${{ steps.version.outputs.latest_version }}
-          REPOSITORY: ${{ github.repository }}
+          PREVIOUS_TAG: v${{ steps.version.outputs.latest_version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api --method POST "repos/${REPOSITORY}/releases/generate-notes" \
-            -f tag_name="v${VERSION}" \
-            -f target_commitish=main \
-            -f previous_tag_name="v${PREVIOUS_VERSION}" > release-notes-response.json
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          response = json.loads(Path("release-notes-response.json").read_text())
-          body = response["body"].strip()
-          if not body:
-              raise SystemExit("GitHub generated empty release notes; refusing to publish.")
-          Path("release-notes.md").write_text(
-              f"{body}\n\n[Discord](https://discord.gg/QrMwZAfU97)\n"
-          )
-          PY
+          if ! git rev-parse -q --verify "refs/tags/${PREVIOUS_TAG}" >/dev/null; then
+            echo "The last release's tag, ${PREVIOUS_TAG}, isn't in the checkout." >&2
+            exit 1
+          fi
+          # Every commit since the last release, leaving out the bot's [skip ci] release commits
+          CHANGES="$(git log --no-merges --invert-grep --grep='\[skip ci\]' \
+            --pretty='- %s (%h)' "${PREVIOUS_TAG}..HEAD")"
+          if [[ -z "$CHANGES" ]]; then
+            echo "Nothing has changed since ${PREVIOUS_TAG}; refusing to publish." >&2
+            exit 1
+          fi
+          {
+            echo "## Changes"
+            echo
+            echo "$CHANGES"
+            echo
+            echo "**Full changelog**: ${REPO_URL}/compare/${PREVIOUS_TAG}...v${VERSION}"
+            echo
+            echo "[Discord](https://discord.gg/QrMwZAfU97)"
+          } > release-notes.md
+          cat release-notes.md
 
       - name: Publish GitHub release
         env:
@@ -172,7 +177,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          # Tag the commit that was built, so the notes and the IPA match it even if main moved meanwhile
           gh release create "v${VERSION}" build/Trop.ipa \
+            --target "${GITHUB_SHA}" \
             --title "v${VERSION}" \
             --notes-file release-notes.md
 

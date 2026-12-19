@@ -33,6 +33,14 @@ struct PlayerSettingsView: View {
             }
 
             Section {
+                SettingsNavigationRow("TV Sign-In", icon: "tv") {
+                    TVSignInView()
+                }
+            } footer: {
+                Text("For YouTube Premium audio quality.")
+            }
+
+            Section {
                 CrossfadeSliderRow(seconds: $settings.crossfadeSeconds)
                 if settings.crossfadeSeconds > 0 {
                     SettingsToggleRow(

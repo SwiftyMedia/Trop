@@ -104,6 +104,15 @@ extension DatabaseService {
         }
     }
 
+    /// Inserts unless the row conflicts; true when it was added
+    func insertIfAbsent<T: MutablePersistableRecord & Sendable>(_ record: T) async throws -> Bool {
+        try await pool().write { db -> Bool in
+            var mutable = record
+            try mutable.insert(db, onConflict: .ignore)
+            return db.changesCount > 0
+        }
+    }
+
     func update<T: MutablePersistableRecord & Sendable>(_ record: T) async throws {
         try await pool().write { db in
             let mutable = record

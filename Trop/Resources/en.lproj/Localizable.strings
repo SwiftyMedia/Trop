@@ -25,6 +25,7 @@
 "Add" = "Add";
 "Add Songs" = "Add Songs";
 "Add a comment…" = "Add a comment…";
+"Add every song to another playlist" = "Add every song to another playlist";
 "Add to Playlist" = "Add to Playlist";
 "Add to Queue" = "Add to Queue";
 "Add to the end of the queue" = "Add to the end of the queue";
@@ -101,6 +102,7 @@
 "Content Filtering" = "Content Filtering";
 "Controls the region used for YouTube Music requests." = "Controls the region used for YouTube Music requests.";
 "Copy" = "Copy";
+"Copy Code" = "Copy Code";
 "Copy Link" = "Copy Link";
 "Could not parse album details" = "Could not parse album details";
 "Could not parse artist details" = "Could not parse artist details";
@@ -210,6 +212,7 @@
 "Folder name" = "Folder name";
 "Folder options" = "Folder options";
 "Follows the speed while Link Pitch to Speed is on." = "Follows the speed while Link Pitch to Speed is on.";
+"For YouTube Premium audio quality." = "For YouTube Premium audio quality.";
 "Forgotten Favorites" = "Forgotten Favorites";
 "Forward 30 seconds" = "Forward 30 seconds";
 "From the Community" = "From the Community";
@@ -218,6 +221,7 @@
 "Gestures" = "Gestures";
 "Get new episodes for your library" = "Get new episodes for your library";
 "Get new episodes in your library" = "Get new episodes in your library";
+"Getting a code…" = "Getting a code…";
 "GitHub" = "GitHub";
 "Google Cast" = "Google Cast";
 "Grid Size" = "Grid Size";
@@ -356,6 +360,8 @@
 "October" = "October";
 "Off" = "Off";
 "Online" = "Online";
+"Open %@ on any device, sign in to your Google account, and enter this code." = "Open %@ on any device, sign in to your Google account, and enter this code.";
+"Open Sign-In Page" = "Open Sign-In Page";
 "Options" = "Options";
 "Organize" = "Organize";
 "Organize…" = "Organize…";
@@ -467,9 +473,12 @@
 "Shows a progress ring during long instrumental gaps" = "Shows a progress ring during long instrumental gaps";
 "Shuffle" = "Shuffle";
 "Shuffle artist" = "Shuffle artist";
+"Sign In with a Code" = "Sign In with a Code";
+"Sign Out" = "Sign Out";
 "Sign in to YouTube Music before uploading songs." = "Sign in to YouTube Music before uploading songs.";
 "Sign in to report this comment." = "Sign in to report this comment.";
 "Sign in to see your YouTube Music history." = "Sign in to see your YouTube Music history.";
+"Signed In" = "Signed In";
 "Similar" = "Similar";
 "Similar to %@" = "Similar to %@";
 "Similar to this song" = "Similar to this song";
@@ -529,6 +538,7 @@
 "Sync this playlist with YouTube Music" = "Sync this playlist with YouTube Music";
 "Syncs with your YouTube Music account. This cannot be changed later." = "Syncs with your YouTube Music account. This cannot be changed later.";
 "System" = "System";
+"TV Sign-In" = "TV Sign-In";
 "Tells YouTube Music to recommend less like this" = "Tells YouTube Music to recommend less like this";
 "Template" = "Template";
 "Thanks for helping keep YouTube safe." = "Thanks for helping keep YouTube safe.";
@@ -559,6 +569,7 @@
 "Treble Reducer" = "Treble Reducer";
 "Trending" = "Trending";
 "Trending songs for you" = "Trending songs for you";
+"Trop also asks the YouTube TV app for each song and plays its stream when it sounds better. A YouTube Premium account can get higher-quality audio this way." = "Trop also asks the YouTube TV app for each song and plays its stream when it sounds better. A YouTube Premium account can get higher-quality audio this way.";
 "Trop checks subscribed podcasts a few times a day. Episodes found in the background download when you next open Trop." = "Trop checks subscribed podcasts a few times a day. Episodes found in the background download when you next open Trop.";
 "Try again later." = "Try again later.";
 "Turn Off" = "Turn Off";
@@ -595,6 +606,7 @@
 "Views" = "Views";
 "Violent or repulsive content" = "Violent or repulsive content";
 "Vocal" = "Vocal";
+"Waiting for You" = "Waiting for You";
 "Waiting for login…" = "Waiting for login…";
 "Watching" = "Watching";
 "What's going on?" = "What's going on?";

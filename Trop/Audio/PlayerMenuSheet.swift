@@ -365,6 +365,8 @@ struct SongDetailsView: View {
 
     @State private var stream: PlaybackResult?
     @State private var formatEntity: FormatEntity?
+    /// The live stream's size, asked of YouTube since the stream result doesn't carry it
+    @State private var streamSize: Int64?
     @State private var viewCountText: String?
     @State private var resolvedDuration: Int = 0
 
@@ -410,6 +412,9 @@ struct SongDetailsView: View {
                 row("Audio quality", s.audioQuality.replacingOccurrences(of: "AUDIO_QUALITY_", with: ""))
                 if let loudness = s.loudnessDb {
                     row("Loudness", String(format: "%.1f dB", loudness))
+                }
+                if let size = streamSize {
+                    row("Size", ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                 }
                 row("Expires in", "\(s.expiresInSeconds)s")
             } else if let f = formatEntity {
@@ -471,6 +476,9 @@ struct SongDetailsView: View {
         }
         stream = await StreamCache.shared.get(videoId: song.videoId)
         formatEntity = try? await DatabaseService.shared.fetchOne(FormatEntity.self, key: song.videoId)
+        if let url = stream.flatMap({ URL(string: $0.streamUrl) }) {
+            streamSize = await InnerTubeClient.tropShared.mediaContentLength(of: url)
+        }
         if let response: PlayerResponse = try? await InnerTubeClient.tropShared.playerResponse(videoId: song.videoId),
            let raw = response.videoDetails?.viewCount,
            let count = Int(raw) {

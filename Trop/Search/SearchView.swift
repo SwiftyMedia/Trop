@@ -183,7 +183,28 @@ struct SearchView: View {
             viewModel.fieldText = text
         }
         fieldFocused = false
+        if let link = YouTubeLink(viewModel.fieldText) {
+            open(link)
+            return
+        }
         viewModel.submit()
+    }
+
+    /// A pasted YouTube or YouTube Music link opens what it points at instead of being searched for
+    private func open(_ link: YouTubeLink) {
+        switch link {
+        case .video(let id):
+            PlaybackQueue.playLinkedSong(videoId: id, log: Log.searchView)
+        case .playlist(let id):
+            pendingRoute = .playlist(playlistId: id)
+        case .album(let id) where id.hasPrefix("MPRE"):
+            pendingRoute = .album(browseId: id)
+        case .album(let id):
+            // An OLAK5uy_ album playlist opens as the playlist it is
+            pendingRoute = .playlist(playlistId: id)
+        case .artist(let channelId):
+            pendingRoute = .artist(browseId: channelId)
+        }
     }
 
     /// Live autocomplete rows — tapping one submits that query.

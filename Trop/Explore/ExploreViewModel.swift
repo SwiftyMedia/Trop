@@ -43,14 +43,14 @@ final class ExploreViewModel {
         phase = .loading
         error = nil
         let region = SettingsStore.shared.contentCountry
-        Log.explore.debug("Explore fetch start browseId=\(HomePageParser.exploreBrowseId)")
+        Log.explore.debug("Explore fetch start browseId=\(YouTubeMusicExploreParser.exploreBrowseId)")
         do {
             let json = try await InnerTubeClient.tropShared.browse(
-                browseId: HomePageParser.exploreBrowseId,
+                browseId: YouTubeMusicExploreParser.exploreBrowseId,
                 formData: ["selectedValues": [region]]
             )
             Log.explore.debug("Explore fetch ok topKeys=\((json.keys.sorted()))")
-            sections = HomePageParser.parseExploreSections(from: json)
+            sections = YouTubeMusicExploreParser.sections(in: json).map(ExploreSection.init)
             await applyRegionalTrending(region: region)
             let moodCount = sections.reduce(0) { $0 + $1.moods.count }
             Log.explore.debug(
@@ -78,10 +78,7 @@ final class ExploreViewModel {
         }
         guard let playlistId = try? await RegionalCharts.trendingPlaylistId(country: region, using: InnerTubeClient.tropShared),
               let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId) else { return }
-        let songs = rows.compactMap { item -> SongItem? in
-            guard let renderer = item["musicResponsiveListItemRenderer"] as? [String: Any] else { return nil }
-            return SongItem.from(renderer)
-        }
+        let songs = YouTubeMusicPlaylistParser.songs(inRows: rows).map(SongItem.init)
         guard !songs.isEmpty else { return }
         sections[index].items = songs.map(YTItem.song)
         sections[index].kind = .rows
@@ -94,10 +91,10 @@ final class ExploreViewModel {
         Log.explore.debug("Explore mood '\(mood.title)' fetch params=\(mood.params ?? "none")")
         do {
             let json = try await InnerTubeClient.tropShared.browse(
-                browseId: HomePageParser.moodsCategoryBrowseId,
+                browseId: YouTubeMusicExploreParser.moodsCategoryBrowseId,
                 params: mood.params
             )
-            let sections = HomePageParser.parseExploreSections(from: json)
+            let sections = YouTubeMusicExploreParser.sections(in: json).map(ExploreSection.init)
             Log.explore.debug(
                 "Explore mood '\(mood.title)': " +
                 sections.map { "\($0.title)(\($0.kind)):\($0.items.count)" }.joined(separator: ", ")

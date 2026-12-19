@@ -37,6 +37,7 @@ final class LyricsSettings {
 /// Registry of all available providers.
 enum LyricsProviderRegistry {
     static let all: [LyricsProvider] = [
+        YouTubeMusicLyricsProvider(),
         LRCLIBProvider(),
         LRCredProvider(),
         BetterLyricsProvider(),
@@ -49,7 +50,9 @@ enum LyricsProviderRegistry {
         GeniusProvider()
     ]
 
+    // YouTube Music first: it matches by song id, and a plain-only answer still lets the others supply timing
     static let defaultOrder: [String] = [
+        "youtubemusic",
         "lrclib",
         "lrc.red",
         "betterlyrics",

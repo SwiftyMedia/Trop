@@ -47,14 +47,27 @@ enum PlaylistMembership {
         }
     }
 
-    static func add(_ songs: [SongItem], to playlistId: String) async throws {
+    /// `wholePlaylist` is the YouTube Music playlist `songs` came from, added in one edit when none of it is there yet
+    static func add(_ songs: [SongItem], to playlistId: String, wholePlaylist: String? = nil) async throws {
         let present = try await storedSongIds(in: playlistId)
         let missing = songs.filter { !present.contains($0.videoId) }
         // Local playlists join on the song table, so songs from search or feeds need a row first
         try await ensureSongRows(missing)
+        if let source = wholePlaylist, isYouTubePlaylist(source), missing.count == songs.count, songs.count > 1 {
+            try await SyncBridge.mutations.addPlaylistToPlaylist(
+                playlistId: playlistId, sourcePlaylistId: source, songIds: songs.map(\.videoId)
+            )
+            return
+        }
         for song in missing {
             try await SyncBridge.mutations.addToPlaylist(playlistId: playlistId, songId: song.videoId)
         }
+    }
+
+    /// Playlists YouTube Music can add in one edit; not local ones or the automatic Liked, Downloads and Uploaded
+    private static func isYouTubePlaylist(_ id: String) -> Bool {
+        let bare = id.hasPrefix("VL") ? String(id.dropFirst(2)) : id
+        return bare.hasPrefix("PL") || bare.hasPrefix("OLAK5uy_")
     }
 
     /// Inserts missing song rows, keeping existing ones
@@ -155,6 +168,8 @@ enum PlaylistMembership {
 /// Pick or create playlists for songs; a checkmark marks one holding every song, and tapping it removes them
 struct AddSongToPlaylistSheet: View {
     let songs: [SongItem]
+    /// Set when `songs` are a whole playlist, so it can be added in one edit
+    var sourcePlaylistId: String?
     @Environment(\.dismiss) private var dismiss
 
     @State private var playlists: [PlaylistEntity] = []
@@ -170,8 +185,9 @@ struct AddSongToPlaylistSheet: View {
         self.songs = [song]
     }
 
-    init(songs: [SongItem]) {
+    init(songs: [SongItem], sourcePlaylistId: String? = nil) {
         self.songs = songs
+        self.sourcePlaylistId = sourcePlaylistId
     }
 
     private var promptMessage: Text {
@@ -291,7 +307,7 @@ struct AddSongToPlaylistSheet: View {
                     try await PlaylistMembership.remove(songs, from: playlist.id)
                     containing.remove(playlist.id)
                 } else {
-                    try await PlaylistMembership.add(songs, to: playlist.id)
+                    try await PlaylistMembership.add(songs, to: playlist.id, wholePlaylist: sourcePlaylistId)
                     containing.insert(playlist.id)
                 }
             } catch {
@@ -309,7 +325,7 @@ struct AddSongToPlaylistSheet: View {
         defer { isCreating = false }
         do {
             let playlistId = try await SyncBridge.mutations.createPlaylist(title: title)
-            try await PlaylistMembership.add(songs, to: playlistId)
+            try await PlaylistMembership.add(songs, to: playlistId, wholePlaylist: sourcePlaylistId)
             await loadPlaylists()
         } catch {
             // Leave the sheet open so the user can retry

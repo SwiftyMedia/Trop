@@ -49,8 +49,10 @@ final class PodcastDetailViewModel {
                 parsed.episodes, podcastId: browseId, podcastName: parsed.title
             )
             if SettingsStore.shared.autoDownloadNewEpisodes, !fresh.isEmpty {
+                // Not one after another: the manager queues them, and each would otherwise wait for the one before's video
                 for episode in fresh.prefix(10) {
-                    await DownloadManager.shared.download(song: episode.toSongItem())
+                    let song = episode.toSongItem()
+                    Task { await DownloadManager.shared.download(song: song) }
                 }
             }
         } catch {

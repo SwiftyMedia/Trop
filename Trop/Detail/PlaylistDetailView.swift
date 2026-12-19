@@ -607,7 +607,13 @@ struct PlaylistDetailView: View {
     private func loadCustomCover() async {
         guard !playlistId.isEmpty else { return }
         let meta = await LibraryOrganizer.meta(for: playlistId)
-        customCoverURL = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        let cover = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        // The page's artwork may be the removed cover, so show the one stored after the removal until the next reload
+        if customCoverURL != nil, cover == nil,
+           let artwork = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId) {
+            viewModel.playlist?.thumbnailUrl = artwork
+        }
+        customCoverURL = cover
     }
 
     private func fetchEntity() async {

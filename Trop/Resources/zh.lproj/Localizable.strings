@@ -42,6 +42,7 @@
 "Albums for you" = "为你推荐的专辑";
 "All Results" = "全部结果";
 "Allow This Song Again" = "重新允许此歌曲";
+"Also changes the cover on YouTube Music." = "也会更改 YouTube Music 上的封面。";
 "Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "同时保存下载内容的视频（如有）。视频会占用更多存储空间，已有的下载仍只保留音频。";
 "App volume" = "应用音量";
 "Appearance" = "外观";
@@ -104,6 +105,7 @@
 "Could not parse podcast details" = "无法解析播客详情";
 "Couldn't Save" = "无法保存";
 "Couldn't Update Playlist" = "无法更新播放列表";
+"Couldn't change the cover on YouTube Music." = "无法更改 YouTube Music 上的封面。";
 "Couldn't load Explore. Pull to retry." = "无法加载探索内容。下拉重试。";
 "Couldn't load album" = "无法加载专辑";
 "Couldn't load artist" = "无法加载艺人";
@@ -511,6 +513,7 @@
 "Tells YouTube Music to recommend less like this" = "让 YouTube Music 减少推荐类似内容";
 "Template" = "模板";
 "Thanks for helping keep YouTube safe." = "感谢你帮助维护 YouTube 的安全。";
+"The cover changed on YouTube Music, but couldn't be saved on this device. Try again." = "YouTube Music 上的封面已更改，但无法保存到此设备。请重试。";
 "The playlists inside move back to your library." = "其中的播放列表将移回你的资料库。";
 "The selected file is empty or its size is unavailable." = "所选文件为空或无法获取其大小。";
 "The selected image could not be read." = "无法读取所选图片。";

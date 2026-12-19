@@ -131,7 +131,7 @@ extension View {
 
 // MARK: - Organize sheet
 
-/// Custom cover, folder and visibility for one playlist (this device only)
+/// Custom cover, folder and visibility for one playlist; covers of the account's own playlists also go to YouTube Music
 struct PlaylistOrganizeSheet: View {
     let playlistId: String
     let playlistName: String
@@ -139,10 +139,13 @@ struct PlaylistOrganizeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var organization = LibraryOrganization()
     @State private var pickedPhoto: PhotosPickerItem?
-    @State private var isSavingCover = false
+    @State private var isChangingCover = false
+    /// The playlist's own artwork, previewed when there's no custom cover
+    @State private var playlistArtworkURL: String?
     @State private var showNewFolderPrompt = false
     @State private var newFolderName = ""
     @State private var errorMessage: String?
+    @State private var syncsCover = false
 
     private var meta: PlaylistLocalMetaEntity? { organization.meta(for: playlistId) }
 
@@ -195,7 +198,13 @@ struct PlaylistOrganizeSheet: View {
                 guard let item else { return }
                 saveCover(from: item)
             }
-            .task { organization = await LibraryOrganizer.load() }
+            .task {
+                async let syncs = LibraryOrganizer.syncsCover(playlistId: playlistId)
+                async let artwork = LibraryOrganizer.playlistArtworkURL(playlistId: playlistId)
+                organization = await LibraryOrganizer.load()
+                playlistArtworkURL = await artwork
+                syncsCover = await syncs
+            }
         }
         .appSheetChrome([.large])
     }
@@ -203,31 +212,37 @@ struct PlaylistOrganizeSheet: View {
     private var coverSection: some View {
         Section {
             HStack(spacing: 16) {
-                AsyncImageView(url: organization.coverURLString(for: playlistId))
+                AsyncImageView(url: organization.coverURLString(for: playlistId) ?? playlistArtworkURL)
                     .frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                     .overlay {
-                        if isSavingCover { ProgressView() }
+                        if isChangingCover { ProgressView() }
                     }
                 VStack(alignment: .leading, spacing: 8) {
                     PhotosPicker(selection: $pickedPhoto, matching: .images) {
                         Label("Choose from Photos", systemImage: "photo")
                     }
-                    // One cover save at a time, so the replaced file is always removed
-                    .disabled(isSavingCover)
                     if meta?.coverPath != nil {
                         Button(role: .destructive) {
-                            perform { try await LibraryOrganizer.removeCover(playlistId: playlistId) }
+                            removeCover()
                         } label: {
                             Label("Remove Custom Cover", systemImage: "trash")
                         }
                     }
                 }
+                // Borderless, or a Form row fires every button in it on one tap
+                .buttonStyle(.borderless)
+                // One cover change at a time, so the replaced file is always removed
+                .disabled(isChangingCover)
             }
         } header: {
             Text("Cover")
         } footer: {
-            Text("Custom covers are stored on this device only.")
+            if syncsCover {
+                Text("Also changes the cover on YouTube Music.")
+            } else {
+                Text("Custom covers are stored on this device only.")
+            }
         }
     }
 
@@ -267,16 +282,25 @@ struct PlaylistOrganizeSheet: View {
     }
 
     private func saveCover(from item: PhotosPickerItem) {
-        isSavingCover = true
+        isChangingCover = true
         perform {
             defer {
-                isSavingCover = false
+                isChangingCover = false
                 pickedPhoto = nil
             }
             guard let data = try await item.loadTransferable(type: Data.self) else {
                 throw LibraryOrganizer.OrganizerError.unreadableImage
             }
             try await LibraryOrganizer.setCover(imageData: data, playlistId: playlistId)
+        }
+    }
+
+    private func removeCover() {
+        isChangingCover = true
+        perform {
+            defer { isChangingCover = false }
+            try await LibraryOrganizer.removeCover(playlistId: playlistId)
+            playlistArtworkURL = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId)
         }
     }
 

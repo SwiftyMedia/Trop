@@ -44,6 +44,7 @@
 "All Results" = "全部结果";
 "Allow This Song Again" = "重新允许此歌曲";
 "Also changes the cover on YouTube Music." = "也会更改 YouTube Music 上的封面。";
+"Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "同时保存下载内容的视频（如有）。视频会占用更多存储空间，已有的下载仍只保留音频。";
 "App volume" = "应用音量";
 "Appearance" = "外观";
 "Applies to buttons, highlights, and selected items." = "应用于按钮、高亮和选中项目。";
@@ -74,6 +75,9 @@
 "Cancel" = "取消";
 "Canvas" = "画布";
 "Center" = "居中";
+"Changes how fast songs play without changing their key." = "改变歌曲的播放速度，音调不变。";
+"Changes how fast songs play. The key moves with it." = "改变歌曲的播放速度，音调随之变化。";
+"Changes the key in semitones (12 is an octave) without changing the speed." = "以半音为单位改变音调（12 个半音为一个八度），速度不变。";
 "Child abuse" = "儿童虐待";
 "Choose from Photos" = "从照片中选取";
 "Choose how the app follows your device appearance." = "选择应用如何跟随设备外观。";
@@ -126,6 +130,7 @@
 "Create one below to start collecting songs." = "在下方创建一个播放列表，开始收藏歌曲。";
 "Create playlist" = "创建播放列表";
 "Crossfade" = "交叉渐变";
+"Crossfade is off until the speed is back to 1×." = "速度恢复为 1× 前不会交叉渐变。";
 "Custom covers are stored on this device only." = "自定义封面仅存储在此设备上。";
 "Customize Radio" = "自定义电台";
 "Custom…" = "自定义…";
@@ -161,6 +166,7 @@
 "Download" = "下载";
 "Download Quality" = "下载质量";
 "Download Settings" = "下载设置";
+"Download Videos" = "下载视频";
 "Download all songs for offline playback" = "下载所有歌曲以供离线播放";
 "Download episodes for offline playback" = "下载剧集以供离线播放";
 "Downloaded" = "已下载";
@@ -193,6 +199,7 @@
 "Fades each song into the next. Keep Albums Gapless skips the fade between songs from one album." = "每首歌曲会渐变过渡到下一首。“专辑保持无缝”会跳过同一专辑内歌曲之间的渐变。";
 "Failed to report comment" = "未能报告评论";
 "Fans Also Like" = "喜欢这些的用户也喜欢";
+"Faster" = "加快";
 "Featured" = "精选";
 "Featured playlists" = "精选歌单";
 "Featured playlists for you" = "为你推荐的精选歌单";
@@ -204,6 +211,7 @@
 "Folder" = "文件夹";
 "Folder name" = "文件夹名称";
 "Folder options" = "文件夹选项";
+"Follows the speed while Link Pitch to Speed is on." = "开启“音高跟随速度”时，音高随速度变化。";
 "For YouTube Premium audio quality." = "用于获得 YouTube Premium 音质。";
 "Forgotten Favorites" = "遗忘的收藏";
 "Forward 30 seconds" = "前进 30 秒";
@@ -227,6 +235,7 @@
 "Hide from Library" = "从资料库中隐藏";
 "High" = "高";
 "High (128–192 kbps)" = "高（128–192 kbps）";
+"Higher" = "升高";
 "Hip-Hop" = "嘻哈";
 "History" = "历史记录";
 "Home" = "主页";
@@ -254,6 +263,7 @@
 "Light" = "浅色";
 "Like" = "喜欢";
 "Liked Songs" = "喜欢的歌曲";
+"Link Pitch to Speed" = "音高跟随速度";
 "Links" = "链接";
 "Listen together" = "一起听";
 "Listening" = "聆听";
@@ -276,6 +286,7 @@
 "Long-press a playlist in your library and choose Organize to move it here." = "在资料库中长按播放列表并选择“整理”，即可将其移到这里。";
 "Loudness" = "响度";
 "Low" = "低";
+"Lower" = "降低";
 "Lyric Offset" = "歌词偏移";
 "Lyrics" = "歌词";
 "Lyrics Alignment" = "歌词对齐";
@@ -285,6 +296,8 @@
 "March" = "三月";
 "Mark as Played" = "标记为已播放";
 "Mark as Unplayed" = "标记为未播放";
+"Match Artwork" = "跟随封面";
+"Match Artwork colors the whole app from the playing song's artwork." = "“跟随封面”会根据正在播放歌曲的封面为整个应用配色。";
 "Maximum number of characters exceeded" = "超出最大字符数";
 "May" = "五月";
 "Medium" = "中";
@@ -334,6 +347,8 @@
 "No similar tracks" = "没有相似歌曲";
 "No songs found" = "未找到歌曲";
 "None" = "无";
+"Normal" = "正常";
+"Not available while casting" = "投射时不可用";
 "Not logged in" = "未登录";
 "Nothing Blocked" = "没有屏蔽内容";
 "Nothing here" = "这里没有内容";
@@ -356,6 +371,9 @@
 "Persist Queue" = "保持队列";
 "Persist Queue restores your queue, shuffle, and repeat state when the app relaunches." = "重新打开应用时恢复队列、随机播放和循环状态。";
 "Pin to Quick Picks" = "置顶到快捷精选";
+"Pitch" = "音高";
+"Pitch %@" = "音高 %@";
+"Pitch rises and falls with the speed, like a record. Nothing is time-stretched, so the sound stays clean." = "音高随速度升降，就像唱片变速播放。不做时间拉伸，声音更干净。";
 "Play" = "播放";
 "Play All" = "全部播放";
 "Play Next" = "下一首播放";
@@ -472,6 +490,7 @@
 "Skips non-music parts of music videos, like talking intros, skits and long outros." = "跳过音乐视频中的非音乐部分，例如聊天式开场、短剧和较长的片尾。";
 "Sleep" = "睡眠";
 "Sleep Timer" = "睡眠定时器";
+"Slower" = "减慢";
 "Solid" = "纯色";
 "Song options" = "歌曲选项";
 "Song title — e.g. Adele - Hello" = "歌曲名称 — 例如 Adele - Hello";
@@ -484,6 +503,8 @@
 "Sound" = "声音";
 "Source" = "来源";
 "Spam or misleading" = "垃圾信息或误导性内容";
+"Speed" = "速度";
+"Speed & Pitch" = "速度与音高";
 "Speed Dial" = "快捷入口";
 "SponsorBlock" = "SponsorBlock";
 "Spotify Canvas" = "Spotify 动态画布";
@@ -521,6 +542,7 @@
 "Tells YouTube Music to recommend less like this" = "让 YouTube Music 减少推荐类似内容";
 "Template" = "模板";
 "Thanks for helping keep YouTube safe." = "感谢你帮助维护 YouTube 的安全。";
+"The cover changed on YouTube Music, but couldn't be saved on this device. Try again." = "YouTube Music 上的封面已更改，但无法保存到此设备。请重试。";
 "The playlists inside move back to your library." = "其中的播放列表将移回你的资料库。";
 "The selected file is empty or its size is unavailable." = "所选文件为空或无法获取其大小。";
 "The selected image could not be read." = "无法读取所选图片。";
@@ -570,10 +592,12 @@
 "Uploading…" = "正在上传…";
 "Use cellular data" = "使用蜂窝数据";
 "Use “Never Play This Song” or “Block Artist” in a song's menu." = "在歌曲菜单中使用“不再播放此歌曲”或“屏蔽艺人”。";
+"Used when the artwork has no color." = "封面没有可用颜色时使用。";
 "User Status" = "用户状态";
 "V-Shape" = "V 形";
 "Variety" = "多样";
 "Version" = "版本";
+"Video" = "视频";
 "Video ID" = "视频 ID";
 "Videos" = "视频";
 "View Album" = "查看专辑";

@@ -117,12 +117,13 @@ struct SongRowView: View {
 struct DownloadCellProgressView: View {
     let song: SongItem
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @Environment(\.settingsStore) private var settings
 
     var body: some View {
         let state = downloadManager.state(for: song.videoId)
         return GeometryReader { geo in
             if case .downloading(let fraction) = state {
-                Color.accentColor.opacity(0.25)
+                settings.accentColor.opacity(0.25)
                     .frame(
                         width: geo.size.width * CGFloat(min(max(fraction, 0), 1)),
                         height: geo.size.height

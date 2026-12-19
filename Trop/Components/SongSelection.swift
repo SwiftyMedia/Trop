@@ -24,15 +24,16 @@ private enum SongBatch {
         np.persistQueueState()
     }
 
-    /// Downloads one at a time so a big selection doesn't start dozens of transfers
     static func download(_ songs: [SongItem]) {
         let manager = DownloadManager.shared
-        let pending = songs.filter { !manager.isDownloaded(videoId: $0.videoId) }
+        // A playlist can hold a song twice; one download each
+        var queued = Set<String>()
+        let pending = songs.filter {
+            !manager.isDownloaded(videoId: $0.videoId) && queued.insert($0.videoId).inserted
+        }
         guard !pending.isEmpty else { return }
-        Task {
-            for song in pending {
-                await manager.download(song: song)
-            }
+        for song in pending {
+            Task { await manager.download(song: song) }
         }
     }
 }

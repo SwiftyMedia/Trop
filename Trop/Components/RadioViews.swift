@@ -16,7 +16,7 @@ struct RadioOptionsSheet: View {
     @State private var isStarting = false
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     Picker("Style", selection: $options.style) {
                         ForEach(RadioStyle.allCases) { style in
@@ -123,11 +123,14 @@ struct SimilarSongsView: View {
                             onNavigate: onNavigate
                         )
                         .listRowInsets(.init(top: 4, leading: 16, bottom: 4, trailing: 8))
+                        // Plain rows are opaque; clear lets the background, themed or not, show
+                        .listRowBackground(Color.clear)
                     }
                 }
                 .listStyle(.plain)
             }
         }
+        .themedBackground(grouped: true)
         .navigationTitle(
             String(format: NSLocalizedString("Similar to %@", comment: "Similar song page title"), song.title)
         )

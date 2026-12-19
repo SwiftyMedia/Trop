@@ -42,26 +42,29 @@ struct DetailRouteDestinationView: View {
     let route: DetailRoute
 
     var body: some View {
-        switch route {
-        case .album(let browseId):
-            AlbumDetailView(browseId: browseId)
-        case .artist(let browseId):
-            ArtistDetailView(browseId: browseId)
-        case .playlist(let playlistId, let title):
-            PlaylistDetailView(playlistId: playlistId, title: title)
-        case .podcast(let browseId):
-            PodcastDetailView(browseId: browseId)
-        case .autoPlaylist(let autoRoute):
-            PlaylistDetailView(autoPlaylistRoute: autoRoute)
-        case .history:
-            HistoryScreenView()
-        case .settings:
-            SettingsView()
-        case .downloads:
-            DownloadsView()
-        case .playlistFolder(let id):
-            PlaylistFolderView(folderId: id)
+        Group {
+            switch route {
+            case .album(let browseId):
+                AlbumDetailView(browseId: browseId)
+            case .artist(let browseId):
+                ArtistDetailView(browseId: browseId)
+            case .playlist(let playlistId, let title):
+                PlaylistDetailView(playlistId: playlistId, title: title)
+            case .podcast(let browseId):
+                PodcastDetailView(browseId: browseId)
+            case .autoPlaylist(let autoRoute):
+                PlaylistDetailView(autoPlaylistRoute: autoRoute)
+            case .history:
+                HistoryScreenView()
+            case .settings:
+                SettingsView()
+            case .downloads:
+                DownloadsView()
+            case .playlistFolder(let id):
+                PlaylistFolderView(folderId: id)
+            }
         }
+        .themedBackground()
     }
 }
 

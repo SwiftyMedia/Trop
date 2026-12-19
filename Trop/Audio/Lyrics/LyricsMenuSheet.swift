@@ -419,7 +419,7 @@ struct SearchLyricsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 Section {
                     TextField("Song title — e.g. Adele - Hello", text: $titleField)
 

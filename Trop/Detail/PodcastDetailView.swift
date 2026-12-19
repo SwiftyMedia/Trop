@@ -49,8 +49,10 @@ final class PodcastDetailViewModel {
                 parsed.episodes, podcastId: browseId, podcastName: parsed.title
             )
             if SettingsStore.shared.autoDownloadNewEpisodes, !fresh.isEmpty {
+                // Not one after another: the manager queues them, and each would otherwise wait for the one before's video
                 for episode in fresh.prefix(10) {
-                    await DownloadManager.shared.download(song: episode.toSongItem())
+                    let song = episode.toSongItem()
+                    Task { await DownloadManager.shared.download(song: song) }
                 }
             }
         } catch {
@@ -94,6 +96,7 @@ struct PodcastDetailView: View {
     @State private var showMoreSheet = false
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.settingsStore) private var settings
 
     init(browseId: String) {
         self.browseId = browseId
@@ -196,12 +199,12 @@ struct PodcastDetailView: View {
                         systemImage: viewModel.isSubscribed ? "bookmark.fill" : "bookmark"
                     )
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(viewModel.isSubscribed ? Color.accentColor : Color.primary)
+                    .foregroundStyle(viewModel.isSubscribed ? settings.accentColor : Color.primary)
                     .padding(.horizontal, 20)
                     .frame(height: 44)
                     .background(
                         Capsule()
-                            .fill(Color(.secondarySystemGroupedBackground))
+                            .fill(Color.themed(\.tonalFill, else: Color(.secondarySystemGroupedBackground)))
                     )
                 })
                 .buttonStyle(.plain)
@@ -211,7 +214,7 @@ struct PodcastDetailView: View {
                     VerticalEllipsis(font: .title3.weight(.bold))
                         .foregroundStyle(.primary)
                         .frame(width: 48, height: 48)
-                        .background(Circle().fill(Color(.secondarySystemGroupedBackground)))
+                        .background(Circle().fill(Color.themed(\.tonalFill, else: Color(.secondarySystemGroupedBackground))))
                 })
                 .buttonStyle(.plain)
                 .accessibilityLabel("More options")
@@ -365,6 +368,7 @@ struct ExpandableDescriptionText: View {
     var onInactiveTap: (() -> Void)?
 
     @State private var expanded = false
+    @Environment(\.settingsStore) private var settings
 
     private var isTruncated: Bool { text.count > collapsedLimit }
 
@@ -387,7 +391,7 @@ struct ExpandableDescriptionText: View {
         var str = AttributedString(displayText)
         guard isTruncated else { return str }
         var toggle = AttributedString(toggleLabel)
-        toggle.foregroundColor = .accentColor
+        toggle.foregroundColor = settings.accentColor
         toggle.font = .caption.weight(.semibold)
         str.append(toggle)
         return str
@@ -417,6 +421,7 @@ private struct EpisodeRowView: View {
     @State private var hasResume = false
     @State private var isPlayed = false
     @State private var showMenu = false
+    @Environment(\.settingsStore) private var settings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -478,8 +483,8 @@ private struct EpisodeRowView: View {
             if hasResume {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color(.systemGray5))
-                        Capsule().fill(Color.accentColor)
+                        Capsule().fill(Color.themed(\.fill, else: Color(.systemGray5)))
+                        Capsule().fill(settings.accentColor)
                             .frame(width: max(4, geo.size.width * progress))
                     }
                 }

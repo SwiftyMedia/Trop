@@ -242,8 +242,6 @@ struct PlaylistDetailView: View {
     /// Selected rows by position in the full list (a playlist can hold the same song twice)
     @State private var selection: Set<Int> = []
     @State private var customCoverURL: String?
-    /// The playlist's own artwork, read again after its custom cover is removed
-    @State private var refreshedArtworkURL: String?
     @State private var uploads = UploadLibrary.shared
     @State private var showUploadPicker = false
 
@@ -420,9 +418,10 @@ struct PlaylistDetailView: View {
         guard !playlistId.isEmpty else { return }
         let meta = await LibraryOrganizer.meta(for: playlistId)
         let cover = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
-        // The page's artwork may be the removed cover, so take the one stored after the removal
-        if customCoverURL != nil, cover == nil {
-            refreshedArtworkURL = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId)
+        // The page's artwork may be the removed cover, so show the one stored after the removal until the next reload
+        if customCoverURL != nil, cover == nil,
+           let artwork = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId) {
+            viewModel.playlist?.thumbnailUrl = artwork
         }
         customCoverURL = cover
     }
@@ -603,7 +602,7 @@ struct PlaylistDetailView: View {
         VStack(spacing: 12) {
             // Playlist artwork
             Group {
-                if let thumbnailUrl = customCoverURL ?? refreshedArtworkURL ?? playlist.thumbnailUrl {
+                if let thumbnailUrl = customCoverURL ?? playlist.thumbnailUrl {
                     HeroArtworkView(url: thumbnailUrl)
                 } else {
                     let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)

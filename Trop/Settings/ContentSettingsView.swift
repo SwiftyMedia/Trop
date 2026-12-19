@@ -15,7 +15,7 @@ struct ContentSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 SettingsToggleRow("Hide Explicit Content", icon: "eye.slash", isOn: $settings.hideExplicit)
                 SettingsNavigationRow("Blocked Songs & Artists", icon: "nosign") {
@@ -45,6 +45,7 @@ struct ContentSettingsView: View {
                         Text(countryName(for: code)).tag(code)
                     }
                 }
+                .id(settings.accentIdentity)
             } header: {
                 Text("Region")
             } footer: {

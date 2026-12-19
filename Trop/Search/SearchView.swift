@@ -28,6 +28,7 @@ struct SearchView: View {
                 content
             }
             .frame(maxHeight: .infinity, alignment: .top)
+            .themedBackground()
             .toolbar(.hidden, for: .navigationBar)
             .simultaneousGesture(searchBackSwipeGesture)
             .detailRouteDestinations()
@@ -82,7 +83,7 @@ struct SearchView: View {
             .padding(.vertical, 10)
             .background(
                 Capsule()
-                    .fill(Color(.systemGray5).opacity(0.6))
+                    .fill(Color.themed(\.fill, else: Color(.systemGray5).opacity(0.6)))
             )
 
             sortMenu
@@ -109,7 +110,7 @@ struct SearchView: View {
                 .font(.body)
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(Color(.systemGray5).opacity(0.6)))
+                .background(Circle().fill(Color.themed(\.fill, else: Color(.systemGray5).opacity(0.6))))
         }
         .accessibilityLabel("Sort results")
     }
@@ -387,7 +388,7 @@ struct SearchView: View {
         }
         .background(
             RoundedRectangle(cornerRadius: 16)
-                .fill(Color(.systemGray6))
+                .fill(Color.themed(\.fill, else: Color(.systemGray6)))
         )
     }
 

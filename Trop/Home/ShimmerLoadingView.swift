@@ -15,7 +15,7 @@ struct ShimmerFill: View {
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { timeline in
             let sweep = (shimmerPhase(at: timeline.date) * 2 - 1)
-            Color(.systemGray5)
+            Color.themed(\.fill, else: Color(.systemGray5))
                 .overlay(
                     GeometryReader { geo in
                         let w = max(geo.size.width, 1)

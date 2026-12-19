@@ -9,7 +9,7 @@ import SwiftUI
 
 struct AboutSettingsView: View {
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String {
                     HStack {

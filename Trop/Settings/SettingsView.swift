@@ -12,7 +12,7 @@ struct SettingsView: View {
     @Bindable private var accountState = AccountSheetState.shared
 
     var body: some View {
-        List {
+        ThemedList {
             accountSection
 
             Section {

@@ -102,6 +102,70 @@ extension UIImage {
         ]
     }
 
+    /// The artwork's most prominent hue, the theme's seed; nil for grey, black or white artwork
+    func extractThemeSeedColor() -> UIColor? {
+        guard let cgImage = self.cgImage else { return nil }
+
+        let side = 24
+        let bytesPerRow = side * 4
+        var raw = [UInt8](repeating: 0, count: side * bytesPerRow)
+        guard let context = CGContext(
+            data: &raw,
+            width: side,
+            height: side,
+            bitsPerComponent: 8,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: side, height: side))
+
+        struct Bucket {
+            var weight: CGFloat = 0
+            var red: CGFloat = 0
+            var green: CGFloat = 0
+            var blue: CGFloat = 0
+            var count = 0
+        }
+
+        let hueBuckets = 12
+        var buckets = [Bucket](repeating: Bucket(), count: hueBuckets)
+        var opaquePixels = 0
+
+        for offset in stride(from: 0, to: raw.count, by: 4) where raw[offset + 3] > 204 {
+            opaquePixels += 1
+            let red = CGFloat(raw[offset]) / 255
+            let green = CGFloat(raw[offset + 1]) / 255
+            let blue = CGFloat(raw[offset + 2]) / 255
+            var hue: CGFloat = 0, saturation: CGFloat = 0, brightness: CGFloat = 0
+            UIColor(red: red, green: green, blue: blue, alpha: 1)
+                .getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: nil)
+
+            // Near-black, near-white and grey pixels carry no usable hue
+            guard brightness > 0.18, saturation > 0.22 else { continue }
+
+            let weight = saturation * (1 - abs(brightness - 0.7))
+            let index = min(hueBuckets - 1, Int(hue * CGFloat(hueBuckets)))
+            buckets[index].weight += weight
+            buckets[index].red += red * weight
+            buckets[index].green += green * weight
+            buckets[index].blue += blue * weight
+            buckets[index].count += 1
+        }
+
+        // A hue must cover a few percent of the artwork to count
+        guard let best = buckets.max(by: { $0.weight < $1.weight }),
+              best.weight > 0,
+              Double(best.count) / Double(opaquePixels) >= 0.03 else { return nil }
+
+        return UIColor(
+            red: best.red / best.weight,
+            green: best.green / best.weight,
+            blue: best.blue / best.weight,
+            alpha: 1
+        )
+    }
+
     func centerCroppedSquare() -> UIImage {
         guard let cgImage = self.cgImage else { return self }
         let size = CGSize(width: cgImage.width, height: cgImage.height)

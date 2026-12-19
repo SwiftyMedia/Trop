@@ -37,6 +37,9 @@ final class NowPlaying {
         return primary
     }
 
+    /// Theme seed picked per track, so replays and artwork upgrades keep the same colors
+    @ObservationIgnored private var artworkSeedCache: [String: UIColor?] = [:]
+
     var queueSongs: [SongItem] = []
     var queueIndex = 0
 
@@ -591,12 +594,33 @@ final class NowPlaying {
     }
 
     @MainActor
-    private func updateDominantColors(from uiImage: UIImage?) {
+    private func updateDominantColors(from uiImage: UIImage?, videoId: String) {
+        guard videoId == lastLoadedVideoId else { return }
+        updateArtworkSeed(from: uiImage, videoId: videoId)
         guard let uiImage = uiImage else {
             self.dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
             return
         }
         self.dominantColors = uiImage.extractDominantColors()
+    }
+
+    /// Hands the artwork's seed color to the settings store, which themes the app with it when enabled
+    private func updateArtworkSeed(from image: UIImage?, videoId: String) {
+        var seed: UIColor?
+        if let image {
+            if let cached = artworkSeedCache[videoId] {
+                seed = cached
+            } else {
+                seed = image.extractThemeSeedColor()
+                if artworkSeedCache.count >= 300 { artworkSeedCache.removeAll() }
+                artworkSeedCache[videoId] = seed
+            }
+        }
+        let settings = SettingsStore.shared
+        guard seed !== settings.artworkSeedColor else { return }
+        withAnimation(.easeInOut(duration: 0.5)) {
+            settings.artworkSeedColor = seed
+        }
     }
 }
 
@@ -715,7 +739,7 @@ extension NowPlaying {
             await MainActor.run {
                 guard lastLoadedVideoId == videoId else { return }
                 if let artworkImage {
-                    publishArtwork(artworkImage)
+                    publishArtwork(artworkImage, videoId: videoId)
                 } else {
                     loadThumbnailFromCDN(videoId: videoId)
                 }
@@ -723,17 +747,20 @@ extension NowPlaying {
         }
     }
 
-    /// Publishes a loaded image as the current artwork (cropped square).
-    private func publishArtwork(_ image: UIImage) {
+    /// Publishes a loaded image as the current artwork (cropped square), if `videoId` is still the song loading
+    private func publishArtwork(_ image: UIImage, videoId: String) {
+        guard lastLoadedVideoId == videoId else { return }
         let cropped = image.centerCroppedSquare()
         thumbnailUIImage = cropped
         thumbnailImage = Image(uiImage: cropped)
         thumbnailVersion &+= 1
-        updateDominantColors(from: cropped)
+        updateDominantColors(from: cropped, videoId: videoId)
         PlayerController.shared.updateNowPlayingArtwork()
     }
 
     private func loadThumbnailFromCDN(videoId: String, thumbnailUrl: String? = nil) {
+        // Callers get here after an await, by which time another song may be loading
+        guard lastLoadedVideoId == videoId else { return }
         // Best source first: the track's own artwork upgraded to full
         // resolution, then ytimg step-downs, then the guaranteed hqdefault.
         var candidates: [String] = []
@@ -755,7 +782,7 @@ extension NowPlaying {
             thumbnailUIImage = nil
             thumbnailImage = Image(systemName: "music.note")
             thumbnailVersion &+= 1
-            updateDominantColors(from: nil)
+            updateDominantColors(from: nil, videoId: videoId)
             return
         }
 
@@ -764,7 +791,7 @@ extension NowPlaying {
         var paintedIndex: Int?
         for (index, url) in urls.enumerated() {
             if let cached = ArtworkLoader.cachedImage(for: url) {
-                publishArtwork(cached)
+                publishArtwork(cached, videoId: videoId)
                 paintedIndex = index
                 break
             }
@@ -786,7 +813,7 @@ extension NowPlaying {
                     let platformImage = try await ArtworkLoader.image(for: url)
                     await MainActor.run {
                         guard self.lastLoadedVideoId == videoId else { return }
-                        self.publishArtwork(platformImage)
+                        self.publishArtwork(platformImage, videoId: videoId)
                     }
                     return
                 } catch {
@@ -798,7 +825,7 @@ extension NowPlaying {
                     guard self.lastLoadedVideoId == videoId else { return }
                     thumbnailImage = Image(systemName: "music.note")
                     thumbnailVersion &+= 1
-                    updateDominantColors(from: nil)
+                    updateDominantColors(from: nil, videoId: videoId)
                 }
             }
         }

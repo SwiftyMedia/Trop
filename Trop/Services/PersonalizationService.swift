@@ -110,9 +110,8 @@ actor PersonalizationService {
     private func remoteRecentSongs(limit: Int) async -> [SongItem] {
         do {
             let page = try await innerTube.musicHistory()
-            var seen = Set<String>()
             let songs = page.sections.flatMap(\.items).map { SongItem(history: $0.song) }
-            return Array(songs.filter { seen.insert($0.videoId).inserted }.prefix(limit))
+            return Array(songs.distinctSongs().prefix(limit))
         } catch {
             Log.personalization.error("Keep Listening: remote history failed: \(error)")
             return []

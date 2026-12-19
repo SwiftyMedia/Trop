@@ -143,6 +143,8 @@ struct HistoryScreenView: View {
                         localRow(entry)
                             .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                             .listRowSeparator(.hidden)
+                            // Plain rows are opaque; clear lets the screen's background, themed or not, show
+                            .listRowBackground(Color.clear)
                     }
                 } header: {
                     Text(LocalizedStringKey(section.title))
@@ -225,6 +227,7 @@ struct HistoryScreenView: View {
                         })
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                         .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                     }
                 } header: {
                     Text(LocalizedStringKey(section.title))

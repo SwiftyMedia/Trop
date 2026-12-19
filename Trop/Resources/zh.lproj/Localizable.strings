@@ -513,6 +513,7 @@
 "Tells YouTube Music to recommend less like this" = "让 YouTube Music 减少推荐类似内容";
 "Template" = "模板";
 "Thanks for helping keep YouTube safe." = "感谢你帮助维护 YouTube 的安全。";
+"The cover changed on YouTube Music, but couldn't be saved on this device. Try again." = "YouTube Music 上的封面已更改，但无法保存到此设备。请重试。";
 "The playlists inside move back to your library." = "其中的播放列表将移回你的资料库。";
 "The selected file is empty or its size is unavailable." = "所选文件为空或无法获取其大小。";
 "The selected image could not be read." = "无法读取所选图片。";

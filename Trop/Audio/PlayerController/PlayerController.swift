@@ -1358,6 +1358,7 @@ extension PlayerController {
 
     /// One resolve per track, shared by preload, attach and prefetch.
     private func videoOnlyURL(for videoId: String) async throws -> String {
+        if let saved = DownloadManager.shared.videoURL(for: videoId) { return saved.absoluteString }
         if let hit = videoOnlyURLCache[videoId], Date().timeIntervalSince(hit.at) < 3600 {
             return hit.url
         }
@@ -1383,7 +1384,9 @@ extension PlayerController {
         let np = NowPlaying.shared
         guard np.prefersVideoMode, np.hasNext else { return }
         let next = np.queueSongs[np.queueIndex + 1]
-        guard videoOnlyURLCache[next.videoId] == nil, videoOnlyURLTasks[next.videoId] == nil else { return }
+        // A downloaded song plays from its files, with or without a saved video
+        guard videoOnlyURLCache[next.videoId] == nil, videoOnlyURLTasks[next.videoId] == nil,
+              !DownloadManager.shared.isDownloaded(videoId: next.videoId) else { return }
         Task {
             guard let result = try? await PlaybackManager.shared.resolve(videoId: next.videoId) else { return }
             let hasVideo = await VideoAvailability.shared.hasVideo(

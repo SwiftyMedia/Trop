@@ -42,6 +42,8 @@
 "Albums for you" = "Albums for you";
 "All Results" = "All Results";
 "Allow This Song Again" = "Allow This Song Again";
+"Also changes the cover on YouTube Music." = "Also changes the cover on YouTube Music.";
+"Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only.";
 "App volume" = "App volume";
 "Appearance" = "Appearance";
 "Applies to buttons, highlights, and selected items." = "Applies to buttons, highlights, and selected items.";
@@ -106,6 +108,7 @@
 "Could not parse podcast details" = "Could not parse podcast details";
 "Couldn't Save" = "Couldn't Save";
 "Couldn't Update Playlist" = "Couldn't Update Playlist";
+"Couldn't change the cover on YouTube Music." = "Couldn't change the cover on YouTube Music.";
 "Couldn't load Explore. Pull to retry." = "Couldn't load Explore. Pull to retry.";
 "Couldn't load album" = "Couldn't load album";
 "Couldn't load artist" = "Couldn't load artist";
@@ -116,6 +119,7 @@
 "Couldn't load replies. Tap to retry." = "Couldn't load replies. Tap to retry.";
 "Couldn't load report options" = "Couldn't load report options";
 "Couldn't load your homescreen" = "Couldn't load your homescreen";
+"Couldn't load your uploads." = "Couldn't load your uploads.";
 "Country" = "Country";
 "Cover" = "Cover";
 "Cover, folder and visibility on this device" = "Cover, folder and visibility on this device";
@@ -139,11 +143,14 @@
 "Delete" = "Delete";
 "Delete Downloads" = "Delete Downloads";
 "Delete Folder" = "Delete Folder";
+"Delete Upload" = "Delete Upload";
 "Delete all offline tracks" = "Delete all offline tracks";
 "Delete comment" = "Delete comment";
 "Delete comment?" = "Delete comment?";
+"Delete failed" = "Delete failed";
 "Delete reply" = "Delete reply";
 "Delete reply?" = "Delete reply?";
+"Delete this upload from YouTube Music?" = "Delete this upload from YouTube Music?";
 "Deselect All" = "Deselect All";
 "Details" = "Details";
 "Details Template" = "Details Template";
@@ -157,6 +164,7 @@
 "Download" = "Download";
 "Download Quality" = "Download Quality";
 "Download Settings" = "Download Settings";
+"Download Videos" = "Download Videos";
 "Download all songs for offline playback" = "Download all songs for offline playback";
 "Download episodes for offline playback" = "Download episodes for offline playback";
 "Downloaded" = "Downloaded";
@@ -308,6 +316,7 @@
 "Name (A–Z)" = "Name (A–Z)";
 "Name (Z–A)" = "Name (Z–A)";
 "Never Play This Song" = "Never Play This Song";
+"New" = "New";
 "New Episodes" = "New Episodes";
 "New Folder" = "New Folder";
 "New Folder…" = "New Folder…";
@@ -323,6 +332,7 @@
 "No Playlists" = "No Playlists";
 "No Recent Searches" = "No Recent Searches";
 "No Results" = "No Results";
+"No Uploads Yet" = "No Uploads Yet";
 "No album data" = "No album data";
 "No artist data" = "No artist data";
 "No comments yet" = "No comments yet";
@@ -379,6 +389,7 @@
 "Preview" = "Preview";
 "Previous" = "Previous";
 "Privacy" = "Privacy";
+"Processing…" = "Processing…";
 "Profile unavailable" = "Profile unavailable";
 "Promotes terrorism" = "Promotes terrorism";
 "Provide additional details (optional)" = "Provide additional details (optional)";
@@ -455,6 +466,7 @@
 "Shows a progress ring during long instrumental gaps" = "Shows a progress ring during long instrumental gaps";
 "Shuffle" = "Shuffle";
 "Shuffle artist" = "Shuffle artist";
+"Sign in to YouTube Music before uploading songs." = "Sign in to YouTube Music before uploading songs.";
 "Sign in to report this comment." = "Sign in to report this comment.";
 "Sign in to see your YouTube Music history." = "Sign in to see your YouTube Music history.";
 "Similar" = "Similar";
@@ -519,14 +531,18 @@
 "Tells YouTube Music to recommend less like this" = "Tells YouTube Music to recommend less like this";
 "Template" = "Template";
 "Thanks for helping keep YouTube safe." = "Thanks for helping keep YouTube safe.";
+"The cover changed on YouTube Music, but couldn't be saved on this device. Try again." = "The cover changed on YouTube Music, but couldn't be saved on this device. Try again.";
 "The playlists inside move back to your library." = "The playlists inside move back to your library.";
+"The selected file is empty or its size is unavailable." = "The selected file is empty or its size is unavailable.";
 "The selected image could not be read." = "The selected image could not be read.";
 "Theme" = "Theme";
 "Theme Mode" = "Theme Mode";
+"This action cannot be undone." = "This action cannot be undone.";
 "This can't be undone." = "This can't be undone.";
 "This comment can't be edited." = "This comment can't be edited.";
 "This permanently deletes all offline tracks from your device." = "This permanently deletes all offline tracks from your device.";
 "This song could not be found in the playlist." = "This song could not be found in the playlist.";
+"This song is already in your YouTube Music uploads." = "This song is already in your YouTube Music uploads.";
 "This week" = "This week";
 "Title" = "Title";
 "Today" = "Today";
@@ -554,6 +570,14 @@
 "Unpin" = "Unpin";
 "Unpin from Quick Picks" = "Unpin from Quick Picks";
 "Unsubscribe from this podcast" = "Unsubscribe from this podcast";
+"Upload" = "Upload";
+"Upload Files" = "Upload Files";
+"Upload MP3, M4A, FLAC, OGG, Opus or WMA files under 300 MB to your YouTube Music library." = "Upload MP3, M4A, FLAC, OGG, Opus or WMA files under 300 MB to your YouTube Music library.";
+"Upload failed" = "Upload failed";
+"Upload failed (%lld)." = "Upload failed (%lld).";
+"Uploaded" = "Uploaded";
+"Uploaded song to YouTube Music" = "Uploaded song to YouTube Music";
+"Uploading…" = "Uploading…";
 "Use cellular data" = "Use cellular data";
 "Use “Never Play This Song” or “Block Artist” in a song's menu." = "Use “Never Play This Song” or “Block Artist” in a song's menu.";
 "Used when the artwork has no color." = "Used when the artwork has no color.";
@@ -561,6 +585,7 @@
 "V-Shape" = "V-Shape";
 "Variety" = "Variety";
 "Version" = "Version";
+"Video" = "Video";
 "Video ID" = "Video ID";
 "Videos" = "Videos";
 "View Album" = "View Album";
@@ -577,8 +602,11 @@
 "Wider mix around this song" = "Wider mix around this song";
 "Workout" = "Workout";
 "Yesterday" = "Yesterday";
+"YouTube Music does not support this file format. Convert it to MP3, M4A, WMA, FLAC, or OGG before uploading. Ogg Opus files (.opus) are also supported." = "YouTube Music does not support this file format. Convert it to MP3, M4A, WMA, FLAC, or OGG before uploading. Ogg Opus files (.opus) are also supported.";
+"YouTube Music uploads must be smaller than 300 MB." = "YouTube Music uploads must be smaller than 300 MB.";
 "Your Playlists" = "Your Playlists";
 "Your daily discover" = "Your daily discover";
 "Your recent searches will appear here." = "Your recent searches will appear here.";
+"Your uploaded songs" = "Your uploaded songs";
 "s" = "s";
 "subscribers" = "subscribers";

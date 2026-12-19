@@ -373,6 +373,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(downloadQuality.rawValue, forKey: Keys.downloadQuality) }
     }
 
+    /// Keeps the video of downloads that have one, next to their audio
+    var downloadVideos: Bool {
+        didSet { Self.defaults.set(downloadVideos, forKey: Keys.downloadVideos) }
+    }
+
     var wifiOnlyDownloads: Bool {
         didSet { Self.defaults.set(wifiOnlyDownloads, forKey: Keys.wifiOnlyDownloads) }
     }
@@ -473,6 +478,7 @@ final class SettingsStore {
         static let trackSearchHistory = "settings.trackSearchHistory"
         static let trackPlayHistory = "settings.trackPlayHistory"
         static let downloadQuality = "settings.downloadQuality"
+        static let downloadVideos = "settings.downloadVideos"
         static let wifiOnlyDownloads = "settings.wifiOnlyDownloads"
         static let autoDownloadOnLike = "settings.autoDownloadOnLike"
         static let autoDownloadNewEpisodes = "settings.autoDownloadNewEpisodes"
@@ -547,6 +553,7 @@ final class SettingsStore {
         trackSearchHistory = Self.load(Keys.trackSearchHistory, default: true)
         trackPlayHistory = Self.load(Keys.trackPlayHistory, default: true)
         downloadQuality = Self.loadEnum(Keys.downloadQuality, default: .auto)
+        downloadVideos = Self.load(Keys.downloadVideos, default: false)
         wifiOnlyDownloads = Self.load(Keys.wifiOnlyDownloads, default: false)
         autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
         autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)

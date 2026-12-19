@@ -19,7 +19,7 @@ struct DownloadsView: View {
 
     private var tracks: [DownloadedTrackEntity] { downloadManager.tracks }
     private var songs: [SongItem] { tracks.map { SongItem(entity: $0) } }
-    private var activeDownloads: [(videoId: String, progress: Double)] {
+    private var activeDownloads: [DownloadManager.ActiveDownload] {
         downloadManager.activeDownloads
     }
 
@@ -150,7 +150,7 @@ struct DownloadsView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
             ForEach(activeDownloads, id: \.videoId) { item in
-                ActiveDownloadRow(videoId: item.videoId, progress: item.progress)
+                ActiveDownloadRow(videoId: item.videoId, progress: item.progress, isVideo: item.isVideo)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 4)
             }
@@ -163,7 +163,8 @@ struct DownloadsView: View {
         let songs = songs
         let lastIndex = songs.count - 1
         return VStack(spacing: 0) {
-            ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
+            // By song, not position: a row's open menu must go with its song when a removal shifts the list
+            ForEach(Array(songs.enumerated()), id: \.element.videoId) { index, song in
                 if isSelecting {
                     SelectableRow(
                         isSelected: selection.contains(song.videoId),
@@ -230,7 +231,10 @@ struct DownloadsView: View {
             artists: artists
         )
         await MainActor.run {
-            NowPlaying.shared.updateVideoAvailability()
+            NowPlaying.shared.updateVideoAvailability(
+                videoId: song.videoId,
+                hasVideo: downloadManager.videoURL(for: song.videoId) != nil
+            )
         }
     }
 }

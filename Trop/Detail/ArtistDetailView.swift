@@ -686,7 +686,7 @@ struct ArtistDetailView: View {
         carouselSection(title: "Playlists") {
             ForEach(playlists.indices, id: \.self) { i in
                 let playlist = playlists[i]
-                NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id)) {
+                NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id, title: playlist.title)) {
                     MediaGridCell(
                         thumbnailUrl: playlist.thumbnailUrl,
                         title: playlist.title,

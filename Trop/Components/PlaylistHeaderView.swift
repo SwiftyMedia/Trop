@@ -87,7 +87,7 @@ struct PlaylistHeaderView: View {
 
     @ViewBuilder
     private var artwork: some View {
-        if thumbnails.count >= 4 {
+        if thumbnails.count >= 2 {
             artGrid
         } else if let url = thumbnailUrl ?? thumbnails.first {
             artSingle(url: url)

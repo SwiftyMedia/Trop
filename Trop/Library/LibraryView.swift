@@ -33,6 +33,7 @@ struct LibraryView: View {
 
     @ObservedObject private var router = AppRouter.shared
     @ObservedObject private var downloadManager = DownloadManager.shared
+    @State private var uploadLibrary = UploadLibrary.shared
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
@@ -53,6 +54,9 @@ struct LibraryView: View {
             AutoPlaylistInfo(id: "liked", title: "Liked Songs", icon: "heart.fill", subtitle: "\(likedSongCount) songs", route: .likedSongs),
             AutoPlaylistInfo(id: "downloads", title: "Downloads", icon: "arrow.down.circle.fill",
                              subtitle: downloadsSubtitle, route: nil, detailRoute: .downloads),
+            AutoPlaylistInfo(id: "uploaded", title: "Uploaded", icon: "icloud.and.arrow.up.fill",
+                             subtitle: "Your uploaded songs", route: .uploaded,
+                             badge: uploadLibrary.hasNewUploads ? "New" : nil),
             AutoPlaylistInfo(id: "top100", title: "My Top 100", icon: "trophy.fill", subtitle: "Top 100", route: .topSongs(limit: 100))
         ]
     }
@@ -192,7 +196,12 @@ struct LibraryView: View {
                 await searchSongs(trimmedQuery)
             }
             .onReceive(NotificationCenter.default.publisher(for: .libraryOrganizationDidChange)) { _ in
-                Task { organization = await LibraryOrganizer.load() }
+                Task {
+                    // A removed custom cover can bring new playlist artwork with it
+                    async let rows = try? Self.fetchPlaylists()
+                    organization = await LibraryOrganizer.load()
+                    if let rows = await rows { playlists = rows }
+                }
             }
             .refreshable {
                 await SyncBridge.forceFullSync()
@@ -370,7 +379,7 @@ struct LibraryView: View {
             }
 
             ForEach(content.playlists, id: \.id) { playlist in
-                NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id)) {
+                NavigationLink(value: DetailRoute.playlist(playlistId: playlist.id, title: playlist.name)) {
                     LibraryPlaylistCell(
                         playlist: playlist,
                         organization: organization,
@@ -378,7 +387,7 @@ struct LibraryView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .detailZoomSource(DetailRoute.playlist(playlistId: playlist.id))
+                .detailZoomSource(DetailRoute.playlist(playlistId: playlist.id, title: playlist.name))
                 .contextMenu { playlistContextMenu(playlist) }
             }
         }
@@ -511,6 +520,17 @@ extension LibraryView {
             }
             .clipShape(RoundedRectangle(cornerRadius: 12))
             .shadow(color: .black.opacity(0.2), radius: 4, y: 2)
+            .overlay(alignment: .topTrailing) {
+                if let badge = info.badge {
+                    Text(LocalizedStringKey(badge))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(settings.accentColor)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.white, in: Capsule())
+                        .padding(8)
+                }
+            }
 
             Text(LocalizedStringKey(info.title))
                 .lineLimit(1)
@@ -576,16 +596,20 @@ extension LibraryView {
 
     // MARK: - Data Loading
 
+    private static func fetchPlaylists() async throws -> [PlaylistEntity] {
+        try await DatabaseService.shared.fetchAll(
+            PlaylistEntity.self,
+            sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
+        )
+    }
+
     private func loadContent() async {
         do {
             async let artistsFetch = DatabaseService.shared.fetchAll(
                 ArtistEntity.self,
                 sql: "SELECT * FROM artist WHERE bookmarked_at IS NOT NULL ORDER BY name"
             )
-            async let playlistsFetch = DatabaseService.shared.fetchAll(
-                PlaylistEntity.self,
-                sql: "SELECT * FROM playlist WHERE bookmarked_at IS NOT NULL ORDER BY name"
-            )
+            async let playlistsFetch = Self.fetchPlaylists()
             async let organizationFetch = LibraryOrganizer.load()
             async let songCountsFetch = LibraryCounts.playlistSongCounts()
             async let albumsFetch = DatabaseService.shared.fetchAllAlbums()
@@ -822,4 +846,6 @@ struct AutoPlaylistInfo: Identifiable {
     let subtitle: String?
     let route: AutoPlaylistRoute?
     var detailRoute: DetailRoute?
+    /// Short label on the artwork, like "New"
+    var badge: String?
 }

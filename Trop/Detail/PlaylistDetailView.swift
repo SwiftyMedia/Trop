@@ -25,15 +25,35 @@ final class PlaylistDetailViewModel {
     let autoRoute: AutoPlaylistRoute?
     var autoSongSort: LibrarySongSort = .recentlyAdded
     var autoTopPeriod: TopPeriod = .allTime
+    /// Why the uploads couldn't be fetched, shown while none are stored
+    var uploadsError: String?
 
-    init(playlistId: String) {
+    /// Shown in the top bar until the playlist loads, so it's there as the page slides in
+    let knownTitle: String?
+
+    init(playlistId: String, title: String? = nil) {
         self.playlistId = playlistId
         self.autoRoute = nil
+        self.knownTitle = title
     }
 
     init(autoPlaylistRoute: AutoPlaylistRoute) {
         self.playlistId = ""
         self.autoRoute = autoPlaylistRoute
+        self.knownTitle = autoPlaylistRoute.title
+        if autoPlaylistRoute == .uploaded { autoSongSort = .title }
+    }
+
+    /// Fetches the account's uploads into the song table; the list reloads when they change
+    func refreshUploads() async {
+        do {
+            try await UploadLibrary.shared.refresh()
+            uploadsError = nil
+        } catch MusicUploadError.signInRequired {
+            uploadsError = UploadLibrary.message(for: MusicUploadError.signInRequired)
+        } catch {
+            uploadsError = String(localized: "Couldn't load your uploads.")
+        }
     }
 
     /// Fetches every playlist page from InnerTube and parses the response.
@@ -146,17 +166,18 @@ final class PlaylistDetailViewModel {
     }
 
     private func loadAutoPlaylist(route: AutoPlaylistRoute) async {
-        isLoading = true
+        // Only the first load shows the spinner; reloads swap rows in place so artwork doesn't blink
+        if playlist == nil { isLoading = true }
         error = nil
         do {
             let entities: [SongEntity]
-            let title: String
+            let title = route.title
             switch route {
             case .likedSongs:
-                title = "Liked Songs"
                 entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
+            case .uploaded:
+                entities = try await DatabaseService.shared.fetchUploadedSongs(sort: autoSongSort)
             case .topSongs(let limit):
-                title = "My Top \(limit)"
                 await SyncBridge.mutations.repairOrphanSongs()
                 if autoTopPeriod == .allTime {
                     entities = try await DatabaseService.shared.fetchTopSongs(limit: limit)
@@ -411,12 +432,14 @@ struct PlaylistDetailView: View {
     /// Selected rows by position in the full list (a playlist can hold the same song twice)
     @State private var selection: Set<Int> = []
     @State private var customCoverURL: String?
+    @State private var uploads = UploadLibrary.shared
+    @State private var showUploadPicker = false
 
     @Environment(\.dismiss) private var dismiss
 
-    init(playlistId: String) {
+    init(playlistId: String, title: String? = nil) {
         self.playlistId = playlistId
-        _viewModel = State(initialValue: PlaylistDetailViewModel(playlistId: playlistId))
+        _viewModel = State(initialValue: PlaylistDetailViewModel(playlistId: playlistId, title: title))
     }
 
     init(autoPlaylistRoute: AutoPlaylistRoute) {
@@ -458,7 +481,13 @@ struct PlaylistDetailView: View {
     var body: some View {
         Group {
             if let playlist = viewModel.playlist, viewModel.error == nil, !viewModel.isLoading {
-                playlistList(for: playlist)
+                if viewModel.autoRoute == .uploaded, playlist.songs.isEmpty {
+                    UploadsEmptyState(message: viewModel.uploadsError, showPicker: $showUploadPicker) {
+                        Task { await viewModel.refreshUploads() }
+                    }
+                } else {
+                    playlistList(for: playlist)
+                }
             } else {
                 ScrollView {
                     DetailStateContainer(
@@ -475,11 +504,10 @@ struct PlaylistDetailView: View {
             }
         }
         .miniPlayerTracksScroll()
-        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text(viewModel.playlist?.title ?? ""))
+        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text(viewModel.playlist?.title ?? viewModel.knownTitle ?? ""))
         .onChange(of: viewModel.songsVersion) { _, _ in selection = [] }
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search in playlist"))
-        .searchToolbarBehavior(.minimize)
+        .playlistSearch($searchText, enabled: !showsUploadsEmptyState)
         .toolbar { selectionToolbar }
         .songSelectionToolbar(
             isSelecting: isSelecting,
@@ -499,15 +527,39 @@ struct PlaylistDetailView: View {
             await fetchEntity()
         }
         .task { await loadCustomCover() }
+        .task {
+            guard viewModel.autoRoute == .uploaded else { return }
+            uploads.markSeen()
+            await viewModel.refreshUploads()
+        }
+        .onChange(of: uploads.revision) { _, _ in
+            guard viewModel.autoRoute == .uploaded else { return }
+            Task { await viewModel.load() }
+        }
+        .uploadControls(showPicker: $showUploadPicker, enabled: viewModel.autoRoute == .uploaded)
         .onReceive(NotificationCenter.default.publisher(for: .libraryOrganizationDidChange)) { _ in
             Task { await loadCustomCover() }
         }
         .detailRouteSheet(item: $pendingRoute)
     }
 
+    /// Uploaded with nothing in it, where the middle of the screen takes over search and the top upload button
+    private var showsUploadsEmptyState: Bool {
+        guard viewModel.autoRoute == .uploaded else { return false }
+        // Before the list loads, go by the uploads already stored so the buttons don't pop in late
+        return viewModel.playlist.map { $0.songs.isEmpty } ?? !uploads.hasStoredUploads
+    }
+
     @ToolbarContentBuilder
     private var selectionToolbar: some ToolbarContent {
-        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        if !showsUploadsEmptyState {
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        }
+        if viewModel.autoRoute == .uploaded, !isSelecting, !showsUploadsEmptyState {
+            ToolbarItem(placement: .topBarTrailing) {
+                UploadToolbarButton(showPicker: $showUploadPicker)
+            }
+        }
         if isSelecting, let playlist = viewModel.playlist {
             SelectionTopBarItems(
                 selection: $selection,
@@ -555,7 +607,13 @@ struct PlaylistDetailView: View {
     private func loadCustomCover() async {
         guard !playlistId.isEmpty else { return }
         let meta = await LibraryOrganizer.meta(for: playlistId)
-        customCoverURL = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        let cover = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        // The page's artwork may be the removed cover, so show the one stored after the removal until the next reload
+        if customCoverURL != nil, cover == nil,
+           let artwork = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId) {
+            viewModel.playlist?.thumbnailUrl = artwork
+        }
+        customCoverURL = cover
     }
 
     private func fetchEntity() async {
@@ -738,7 +796,7 @@ struct PlaylistDetailView: View {
                     HeroArtworkView(url: thumbnailUrl)
                 } else {
                     let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)
-                    if songArtwork.count >= 4 {
+                    if songArtwork.count >= 2 {
                         ArtworkMosaicView(urls: songArtwork)
                     } else if let firstArtwork = songArtwork.first {
                         HeroArtworkView(url: firstArtwork)
@@ -839,7 +897,7 @@ struct PlaylistDetailView: View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
-            case .likedSongs:
+            case .likedSongs, .uploaded:
                 Picker("", selection: Binding(
                     get: { viewModel.autoSongSort },
                     set: { viewModel.autoSongSort = $0 }
@@ -895,5 +953,18 @@ struct PlaylistDetailView: View {
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
         return parts
+    }
+}
+
+private extension View {
+    /// Search in the toolbar, left out when there's nothing to search
+    @ViewBuilder
+    func playlistSearch(_ text: Binding<String>, enabled: Bool) -> some View {
+        if enabled {
+            searchable(text: text, placement: .toolbar, prompt: Text("Search in playlist"))
+                .searchToolbarBehavior(.minimize)
+        } else {
+            self
+        }
     }
 }

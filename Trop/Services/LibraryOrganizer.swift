@@ -9,7 +9,7 @@ import Foundation
 import GRDB
 import UIKit
 
-/// Device-only library organisation (playlist folders, hidden playlists, covers from Photos), never sent to YouTube Music
+/// Library organisation kept on this device (folders, hidden playlists, custom covers); own playlists' covers also go to YouTube Music
 struct LibraryOrganization: Sendable {
     var folders: [PlaylistFolderEntity] = []
     /// Keyed by `LibraryOrganizer.key(for:)`
@@ -41,9 +41,16 @@ struct LibraryOrganization: Sendable {
 enum LibraryOrganizer {
     enum OrganizerError: LocalizedError {
         case unreadableImage
+        case coverNotSynced
+        case coverOnlyOnYouTubeMusic
 
         var errorDescription: String? {
-            String(localized: "The selected image could not be read.")
+            switch self {
+            case .unreadableImage: String(localized: "The selected image could not be read.")
+            case .coverNotSynced: String(localized: "Couldn't change the cover on YouTube Music.")
+            case .coverOnlyOnYouTubeMusic:
+                String(localized: "The cover changed on YouTube Music, but couldn't be saved on this device. Try again.")
+            }
         }
     }
 
@@ -145,23 +152,49 @@ enum LibraryOrganizer {
         let jpeg = try await Task.detached(priority: .userInitiated) {
             try LibraryOrganizer.coverJPEG(from: imageData)
         }.value
-        let fileName = "\(UUID().uuidString).jpg"
-        try FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
-        try jpeg.write(to: coversDirectory.appending(path: fileName), options: .atomic)
-        let previous = await meta(for: playlistId)?.coverPath
-        do {
-            try await updateMeta(playlistId: playlistId) { $0.coverPath = fileName }
-        } catch {
-            removeCoverFile(named: fileName)
-            throw error
+        // YouTube Music first, so a refused image changes nothing here
+        let synced = await syncsCover(playlistId: playlistId)
+        if synced {
+            try await syncCover { try await $0.setPlaylistCover(playlistId: key(for: playlistId), imageData: jpeg) }
         }
-        if let previous { removeCoverFile(named: previous) }
+        try await saveOnDevice(afterSync: synced) {
+            let fileName = "\(UUID().uuidString).jpg"
+            try FileManager.default.createDirectory(at: coversDirectory, withIntermediateDirectories: true)
+            try jpeg.write(to: coversDirectory.appending(path: fileName), options: .atomic)
+            let previous = await meta(for: playlistId)?.coverPath
+            do {
+                try await updateMeta(playlistId: playlistId) { $0.coverPath = fileName }
+            } catch {
+                removeCoverFile(named: fileName)
+                throw error
+            }
+            if let previous { removeCoverFile(named: previous) }
+        }
     }
 
+    /// Back to the playlist's own artwork; on YouTube Music too for the account's own playlists
     static func removeCover(playlistId: String) async throws {
-        let previous = await meta(for: playlistId)?.coverPath
-        try await updateMeta(playlistId: playlistId) { $0.coverPath = nil }
-        if let previous { removeCoverFile(named: previous) }
+        let synced = await syncsCover(playlistId: playlistId)
+        if synced {
+            try await syncCover { try await $0.removePlaylistCover(playlistId: key(for: playlistId)) }
+            // The stored artwork may be the cover just removed, so read what YouTube Music shows now
+            await refreshPlaylistArtwork(playlistId: playlistId)
+        }
+        try await saveOnDevice(afterSync: synced) {
+            let previous = await meta(for: playlistId)?.coverPath
+            try await updateMeta(playlistId: playlistId) { $0.coverPath = nil }
+            if let previous { removeCoverFile(named: previous) }
+        }
+    }
+
+    private static func saveOnDevice(afterSync synced: Bool, _ save: () async throws -> Void) async throws {
+        do {
+            try await save()
+        } catch {
+            guard synced else { throw error }
+            Log.libraryOrganizer.error("Saving the cover on this device failed after YouTube Music took it: \(error)")
+            throw OrganizerError.coverOnlyOnYouTubeMusic
+        }
     }
 
     /// Drops a deleted playlist's folder, hidden flag and custom cover
@@ -173,6 +206,77 @@ enum LibraryOrganizer {
         }
         if let previous { removeCoverFile(named: previous) }
         await announce()
+    }
+
+    /// Whether the cover also changes on YouTube Music: signed in, and the playlist is the account's own
+    static func syncsCover(playlistId: String) async -> Bool {
+        guard await InnerTubeClient.tropShared.canManageUploads else { return false }
+        let remote = await storedPlaylists(playlistId).filter { $0.browseId != nil }
+        guard !remote.isEmpty else { return false }
+        if remote.contains(where: \.isEditable) { return true }
+        return await resolveOwnership(playlistId: playlistId)
+    }
+
+    /// The playlist's own artwork as last stored, shown when it has no custom cover
+    static func playlistArtworkURL(playlistId: String) async -> String? {
+        await storedPlaylists(playlistId).lazy.compactMap(\.thumbnailUrl).first
+    }
+
+    /// Library rows keep the `VL` browse id, other callers the bare one
+    private static func storedIds(_ playlistId: String) -> [String] {
+        ["VL" + key(for: playlistId), key(for: playlistId)]
+    }
+
+    private static func storedPlaylists(_ playlistId: String) async -> [PlaylistEntity] {
+        let ids = storedIds(playlistId)
+        let rows = (try? await DatabaseService.shared.read { db in try PlaylistEntity.fetchAll(db, keys: ids) }) ?? []
+        return rows.sorted { $0.isEditable && !$1.isEditable }
+    }
+
+    private static func resolveOwnership(playlistId: String) async -> Bool {
+        let page: PlaylistDetailInfo
+        do {
+            page = try await playlistPage(playlistId)
+        } catch {
+            Log.libraryOrganizer.error("Reading whether the playlist is the account's own failed: \(error)")
+            return false
+        }
+        guard page.isEditable else { return false }
+        await updateStoredPlaylists(playlistId) { $0.isEditable = true }
+        return true
+    }
+
+    /// Stores the artwork YouTube Music shows for the playlist now; keeps the old one if the page can't be read
+    private static func refreshPlaylistArtwork(playlistId: String) async {
+        do {
+            guard let artwork = try await playlistPage(playlistId).thumbnailUrl else { return }
+            await updateStoredPlaylists(playlistId) { $0.thumbnailUrl = artwork }
+        } catch {
+            Log.libraryOrganizer.error("Reading the playlist's YouTube Music artwork failed: \(error)")
+        }
+    }
+
+    private static func playlistPage(_ playlistId: String) async throws -> PlaylistDetailInfo {
+        let bareId = key(for: playlistId)
+        let page = try await InnerTubeClient.tropShared.browse(browseId: "VL" + bareId)
+        return await PlaylistDetailViewModel.parsePlaylistDetail(firstPage: page, rows: [], playlistId: bareId)
+    }
+
+    private static func updateStoredPlaylists(
+        _ playlistId: String,
+        _ change: @escaping @Sendable (inout PlaylistEntity) -> Void
+    ) async {
+        let ids = storedIds(playlistId)
+        do {
+            try await DatabaseService.shared.write { db in
+                for var playlist in try PlaylistEntity.fetchAll(db, keys: ids) {
+                    change(&playlist)
+                    try playlist.update(db)
+                }
+            }
+        } catch {
+            Log.libraryOrganizer.error("Updating the stored playlist failed: \(error)")
+        }
     }
 
     static func coverURL(fileName: String) -> URL? {
@@ -202,6 +306,15 @@ enum LibraryOrganizer {
             }
         }
         await announce()
+    }
+
+    private static func syncCover(_ change: (InnerTubeClient) async throws -> Void) async throws {
+        do {
+            try await change(InnerTubeClient.tropShared)
+        } catch {
+            Log.libraryOrganizer.error("Changing the cover on YouTube Music failed: \(error)")
+            throw OrganizerError.coverNotSynced
+        }
     }
 
     private static func removeCoverFile(named name: String) {

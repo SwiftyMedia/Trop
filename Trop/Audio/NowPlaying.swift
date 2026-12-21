@@ -324,8 +324,9 @@ final class NowPlaying {
         thumbnailUrl: String? = nil
     ) {
         guard self.videoId == videoId else { return }
-        if let title, !title.isEmpty { self.title = title }
-        if let artist, !artist.isEmpty {
+        // The queued song's YouTube Music title and artists win; the stream's ("Release - Topic") only fill gaps
+        if let title, !title.isEmpty, self.title.isEmpty { self.title = title }
+        if let artist, !artist.isEmpty, self.artists.isEmpty, self.artist.isEmpty {
             let cleaned = cleanArtistDisplay(artist)
             self.artist = cleaned
             self.artists = cleaned
@@ -437,23 +438,28 @@ final class NowPlaying {
         }
     }
 
-    /// Continues playback with a radio queue built from the last song when the
-    /// queue runs out and "Autoplay Similar" is enabled.
+    /// Continues with the ended song's radio when the queue runs out and "Autoplay Similar" is on
     private func autoplaySimilar(from videoId: String) {
         Task {
             do {
                 let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
-                let songs = BlockList.shared.filter(radio.songs)
-                guard !songs.isEmpty else {
+                // Something else started while the radio loaded
+                guard self.videoId == videoId else { return }
+                // The radio opens with the song that just ended, so play on from the one after it
+                let endedIndex = radio.songs.firstIndex { $0.videoId == videoId }
+                let afterEnded = endedIndex.map { radio.songs[($0 + 1)...] } ?? radio.songs[...]
+                let upcoming = BlockList.shared.filter(afterEnded.filter { $0.videoId != videoId })
+                guard let next = upcoming.first else {
                     isPlaying = false
                     return
                 }
-                self.queueSongs = songs
-                self.queueIndex = 0
+                // The ended song stays first, so Previous goes back to it
+                let ended = queueSongs.dropFirst(queueIndex).prefix(1).filter { $0.videoId == videoId }
+                self.queueSongs = ended + upcoming
+                self.queueIndex = ended.count
                 self.isShuffleOn = false
-                let first = songs[0]
-                update(with: first)
-                try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
+                update(with: next)
+                try await PlaybackManager.shared.resolveAndPlay(videoId: next.videoId)
                 self.persistQueueState()
             } catch {
                 Log.nowPlaying.error("Autoplay similar failed: \(error)")

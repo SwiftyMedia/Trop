@@ -66,8 +66,8 @@ actor PlaybackManager {
             let queueSong = await queueSong(for: videoId)
             await PlayerController.shared.play(
                 url: cached.streamUrl,
-                title: cached.title,
-                artist: cached.author,
+                title: queueSong?.title ?? cached.title,
+                artist: queueSong.flatMap(Self.artistLine) ?? cached.author,
                 videoId: videoId,
                 duration: cached.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
                 artists: queueSong?.artists ?? [],
@@ -125,8 +125,8 @@ actor PlaybackManager {
         }
         await PlayerController.shared.play(
             url: result.streamUrl,
-            title: result.title,
-            artist: result.author,
+            title: queueSong?.title ?? result.title,
+            artist: queueSong.flatMap(Self.artistLine) ?? result.author,
             videoId: videoId,
             duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
             artists: queueSong?.artists ?? [],
@@ -150,6 +150,11 @@ actor PlaybackManager {
 
     private func clearInflight(key: String) {
         inflightResolutions.removeValue(forKey: key)
+    }
+
+    /// The queue song's artists as one line, nil when it has none; YouTube Music's credits beat the stream's channel ("Release - Topic")
+    private static func artistLine(_ song: SongItem) -> String? {
+        song.artists.isEmpty ? nil : song.artists.map(\.name).joined(separator: ", ")
     }
 
     /// Queue song for resolve-time metadata (artists, artwork, video type).

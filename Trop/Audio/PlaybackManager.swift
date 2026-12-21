@@ -72,7 +72,8 @@ actor PlaybackManager {
                 duration: cached.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
                 artists: queueSong?.artists ?? [],
                 loudnessDb: cached.loudnessDb,
-                thumbnailUrl: queueSong?.thumbnailUrl
+                thumbnailUrl: queueSong?.thumbnailUrl,
+                isLive: cached.isLive
             )
             await publishVideoAvailability(result: cached, videoId: videoId, rowType: queueSong?.musicVideoType)
             return cached
@@ -131,7 +132,8 @@ actor PlaybackManager {
             duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
             artists: queueSong?.artists ?? [],
             loudnessDb: result.loudnessDb,
-            thumbnailUrl: queueSong?.thumbnailUrl
+            thumbnailUrl: queueSong?.thumbnailUrl,
+            isLive: result.isLive
         )
         await publishVideoAvailability(result: result, videoId: videoId, rowType: queueSong?.musicVideoType)
         await LyricsService.shared.refresh(videoId: videoId)

@@ -125,6 +125,8 @@ final class PlayerController {
     private var appliedGapless: Bool?
     /// Loaded stream, for the crossfade tail
     private(set) var currentStream: (videoId: String?, url: String)?
+    /// The loaded stream is live: mpv's duration is only what's buffered, so none is reported
+    private(set) var isLiveStream = false
     var audioFilterChain: String { appliedAudioFilterChain ?? "" }
     private var metalCommandQueue: MTLCommandQueue?
     /// mpv `speed`, the real tempo
@@ -158,7 +160,8 @@ final class PlayerController {
     }
 
     var duration: TimeInterval {
-        withMpv { mpv in
+        guard !isLiveStream else { return 0 }
+        return withMpv { mpv in
             var val = Double(0)
             mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &val)
             return val
@@ -169,9 +172,10 @@ final class PlayerController {
     /// tick used to make three).
     func playbackPosition() -> (pos: TimeInterval, dur: TimeInterval) {
         if CastController.shared.isCasting { return CastController.shared.position() }
+        let isLive = isLiveStream
         return withMpv { mpv in
             var dur = Double(0)
-            mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur)
+            if !isLive { mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &dur) }
             var pos = Double(0)
             mpv_get_property(mpv, "time-pos", MPV_FORMAT_DOUBLE, &pos)
             return (pos, dur)
@@ -261,7 +265,8 @@ extension PlayerController {
         duration: TimeInterval? = nil,
         artists: [YTArtist] = [],
         loudnessDb: Double? = nil,
-        thumbnailUrl: String? = nil
+        thumbnailUrl: String? = nil,
+        isLive: Bool = false
     ) async {
         currentLoudnessDb = loudnessDb
         CrossfadeController.shared.willLoad(videoId: videoId)
@@ -288,6 +293,7 @@ extension PlayerController {
         guard NowPlaying.shared.videoId == videoId else {
             return
         }
+        isLiveStream = isLive
         if CastController.shared.isCasting {
             await playOnCast(url: url, videoId: videoId, duration: duration, startAt: skipStart)
             return
@@ -830,6 +836,7 @@ extension PlayerController {
             let newDur: Double = prop.data?.load(as: Double.self) ?? 0
             if newDur > 0 {
                 Task { @MainActor in
+                    guard !self.isLiveStream else { return }
                     NowPlaying.shared.duration = newDur
                     self.setNowPlayingMetadata()
                 }
@@ -1693,11 +1700,11 @@ extension PlayerController {
         let np = NowPlaying.shared
         nowPlayingInfo.removeAll()
 
-        let liveDur = withMpv { mpv in
+        let liveDur: Double = isLiveStream ? 0 : (withMpv { mpv in
             var val = Double(0)
             mpv_get_property(mpv, "duration", MPV_FORMAT_DOUBLE, &val)
             return val
-        } ?? 0
+        } ?? 0)
         let duration = liveDur > 0 ? liveDur : np.duration
         if duration > 0 { np.duration = duration }
 
@@ -1715,6 +1722,7 @@ extension PlayerController {
         nowPlayingInfo[MPNowPlayingInfoPropertyMediaType] = MPNowPlayingInfoMediaType.audio.rawValue
         nowPlayingInfo[MPNowPlayingInfoPropertyDefaultPlaybackRate] = 1
         if duration > 0 { nowPlayingInfo[MPMediaItemPropertyPlaybackDuration] = duration }
+        nowPlayingInfo[MPNowPlayingInfoPropertyIsLiveStream] = isLiveStream
         nowPlayingInfo[MPNowPlayingInfoPropertyElapsedPlaybackTime] = elapsed
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackQueueIndex] = np.queueIndex
         nowPlayingInfo[MPNowPlayingInfoPropertyPlaybackQueueCount] = np.queueSongs.count

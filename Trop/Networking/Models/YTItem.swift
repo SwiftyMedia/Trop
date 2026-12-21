@@ -595,12 +595,11 @@ extension YTItem {
         case .song(let s): return s.webUrl
         case .episode(let e): return e.webUrl
         case .album(let a):
-            guard let pid = a.playlistId else { return nil }
-            return "https://music.youtube.com/playlist?list=\(pid)"
+            return a.playlistId.flatMap { URL.playlistShareURL(id: $0)?.absoluteString }
         case .artist(let a):
             return "https://music.youtube.com/channel/\(a.browseId)"
         case .playlist(let p):
-            return "https://music.youtube.com/playlist?list=\(p.id)"
+            return URL.playlistShareURL(id: p.id)?.absoluteString
         case .podcast:
             return nil
         }

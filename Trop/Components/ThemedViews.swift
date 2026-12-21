@@ -8,7 +8,7 @@
 import SwiftUI
 
 extension View {
-    /// Paints the artwork theme behind a screen; leaves the system background while the theme is off
+    /// Paints the artwork theme behind a screen, or the system background while the theme is off
     func themedBackground(grouped: Bool = false) -> some View {
         modifier(ThemedBackgroundModifier(grouped: grouped))
     }
@@ -19,23 +19,37 @@ extension View {
     }
 }
 
-/// Modifiers take optional values so turning the theme on or off never rebuilds the screen
+extension EnvironmentValues {
+    /// Inside a sheet, whose system glass shows while the theme is off
+    @Entry var isThemedSheet = false
+}
+
+/// Screens always paint a color, the system's while the theme is off, so turning it on or off fades one color into another instead of swapping views
 private struct ThemedBackgroundModifier: ViewModifier {
     @Environment(\.settingsStore) private var settings
+    @Environment(\.isThemedSheet) private var isSheet
     let grouped: Bool
 
     func body(content: Content) -> some View {
-        let palette = settings.palette
+        let fill = settings.palette.map { grouped ? $0.groupedBackground : $0.background }
+            ?? (isSheet ? nil : Color(uiColor: grouped ? .systemGroupedBackground : .systemBackground))
         content
             // A small view such as a loading spinner would otherwise paint only a strip
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .scrollContentBackground(palette == nil ? .automatic : .hidden)
-            .background {
-                if let palette {
-                    (grouped ? palette.groupedBackground : palette.background)
-                        .ignoresSafeArea()
-                }
-            }
+            .scrollContentBackground(fill == nil ? .automatic : .hidden)
+            .background { (fill ?? .clear).ignoresSafeArea() }
+    }
+}
+
+/// Grouped rows paint the system's row color while the theme is off, so they fade with the screen instead of swapping backgrounds
+private struct ThemedRowBackgroundModifier: ViewModifier {
+    @Environment(\.settingsStore) private var settings
+    @Environment(\.isThemedSheet) private var isSheet
+
+    func body(content: Content) -> some View {
+        content.listRowBackground(
+            settings.palette?.groupedRow ?? (isSheet ? nil : Color(uiColor: .secondarySystemGroupedBackground))
+        )
     }
 }
 
@@ -51,23 +65,25 @@ private struct ThemedSheetModifier: ViewModifier {
     @Environment(\.settingsStore) private var settings
 
     func body(content: Content) -> some View {
-        if let palette = settings.palette {
-            content.presentationBackground(palette.groupedBackground)
-        } else {
-            content
+        Group {
+            if let palette = settings.palette {
+                content.presentationBackground(palette.groupedBackground)
+            } else {
+                content
+            }
         }
+        .environment(\.isThemedSheet, true)
     }
 }
 
 /// A Form whose background and rows follow the artwork theme
 struct ThemedForm<Content: View>: View {
-    @Environment(\.settingsStore) private var settings
     @ViewBuilder let content: Content
 
     var body: some View {
         Form {
             content
-                .listRowBackground(settings.palette?.groupedRow)
+                .modifier(ThemedRowBackgroundModifier())
         }
         .themedBackground(grouped: true)
     }
@@ -75,13 +91,12 @@ struct ThemedForm<Content: View>: View {
 
 /// A grouped List whose background and rows follow the artwork theme
 struct ThemedList<Content: View>: View {
-    @Environment(\.settingsStore) private var settings
     @ViewBuilder let content: Content
 
     var body: some View {
         List {
             content
-                .listRowBackground(settings.palette?.groupedRow)
+                .modifier(ThemedRowBackgroundModifier())
         }
         .themedBackground(grouped: true)
     }

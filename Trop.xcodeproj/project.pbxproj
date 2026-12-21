@@ -544,7 +544,7 @@
 			repositoryURL = "https://github.com/SwiftyMedia/SwiftyTube.git";
 			requirement = {
 				kind = exactVersion;
-				version = 0.1.6;
+				version = 0.1.7;
 			};
 		};
 		14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */ = {

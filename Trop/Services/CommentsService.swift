@@ -189,7 +189,7 @@ actor CommentsService {
     private func commentsToken(videoId: String, client: InnerTubeClient) async -> String? {
         do {
             await syncAuth(into: client)
-            let json = try await client.next(videoId: videoId, client: .web)
+            let json = try await client.nextNode(videoId: videoId, client: .web)
             return CommentsParser.findInitialCommentsToken(in: json)
         } catch {
             Log.comments.debug("Comments token lookup failed")
@@ -236,16 +236,16 @@ actor CommentsService {
         return message
     }
 
-    private func fetchContinuationJSON(_ continuation: String) async throws -> [String: Any] {
+    private func fetchContinuationJSON(_ continuation: String) async throws -> JSONNode {
         // Continuations are host-agnostic enough that music-first still works.
-        let json: [String: Any]
+        let json: JSONNode
         do {
             await syncAuth(into: musicClient)
-            json = try await musicClient.next(continuation: continuation, client: .web)
+            json = try await musicClient.nextNode(continuation: continuation, client: .web)
         } catch {
             await syncAuth(into: youtubeClient)
             do {
-                json = try await youtubeClient.next(continuation: continuation, client: .web)
+                json = try await youtubeClient.nextNode(continuation: continuation, client: .web)
             } catch {
                 throw CommentsError.underlying(error)
             }

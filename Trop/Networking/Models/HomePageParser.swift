@@ -9,11 +9,11 @@ import Foundation
 
 /// Row helpers still used by the artist, search and personalization parsing; page parsing lives in SwiftyTube
 enum HomePageParser {
-    static func extractPageType(_ renderer: [String: Any]) -> String? {
+    static func extractPageType(_ renderer: JSONNode) -> String? {
         YouTubeMusicItemParser.pageType(of: renderer)
     }
 
-    static func hasWatchEndpoint(_ renderer: [String: Any]) -> Bool {
+    static func hasWatchEndpoint(_ renderer: JSONNode) -> Bool {
         YouTubeMusicItemParser.hasWatchEndpoint(renderer)
     }
 }

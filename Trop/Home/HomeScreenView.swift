@@ -23,7 +23,7 @@ struct HomeScreenView: View {
                     Spacer()
                     ShimmerLoadingView()
                     Spacer()
-                } else if let error = viewModel.error {
+                } else if let error = viewModel.error, viewModel.homeSections.isEmpty {
                     errorView(error)
                 } else {
                     homescreenContent
@@ -51,12 +51,15 @@ struct HomeScreenView: View {
             .onChange(of: accountState.isLoggedIn) { _, loggedIn in
                 viewModel.handleSessionChange(loggedIn: loggedIn)
             }
+            .onChange(of: accountState.renewedSessions) {
+                Task { await viewModel.refresh() }
+            }
             .task {
                 await viewModel.restoreSession()
                 await accountState.restoreSession()
-                await accountState.fetchAccountInfo()
-                viewModel.loadHomeData()
                 await reloadSpeedDial()
+                viewModel.loadHomeData()
+                await accountState.fetchAccountInfo()
                 // Trigger library sync in background
                 Task {
                     await SyncBridge.checkAndSyncIfStale()
@@ -75,17 +78,28 @@ struct HomeScreenView: View {
     private var homescreenContent: some View {
         ScrollView {
             LazyVStack(spacing: 0) {
-                if let chips = viewModel.homePage?.chips, !chips.isEmpty {
-                    ChipsRowView(
-                        chips: chips,
-                        selectedChip: viewModel.selectedChip,
-                        onChipTap: { viewModel.toggleChip($0) }
-                    )
+                // One row for both: a lazy stack doesn't swap two views that share an id
+                VStack(spacing: 0) {
+                    if let chips = viewModel.homePage?.chips, !chips.isEmpty {
+                        ChipsRowView(
+                            chips: chips,
+                            selectedChip: viewModel.selectedChip,
+                            onChipTap: { viewModel.toggleChip($0) }
+                        )
+                    } else if viewModel.isFeedLoading {
+                        ShimmerChips()
+                    }
+                }
+                .id("chips")
+
+                ForEach(viewModel.homeSections) { section in
+                    sectionView(for: section)
                 }
 
-                ForEach(viewModel.homeSections.indices, id: \.self) { index in
-                    let section = viewModel.homeSections[index]
-                    sectionView(for: section)
+                if viewModel.isFeedLoading {
+                    ShimmerFeed()
+                } else if let error = viewModel.error {
+                    errorView(error)
                 }
 
                 GeometryReader { _ in
@@ -102,7 +116,9 @@ struct HomeScreenView: View {
                 }
                 .frame(height: 1)
             }
+            .scrollTargetLayout()
         }
+        .modifier(KeepsRowsInPlace())
         .scrollIndicators(.automatic)
         .miniPlayerTracksScroll()
         .refreshable {
@@ -130,6 +146,10 @@ struct HomeScreenView: View {
         switch section {
         case .quickPicks:
             quickPicksSection(section)
+        case .keepListening where section.items.isEmpty:
+            ShimmerShelf(title: section.displayTitle, style: .cards)
+        case .forgottenFavorites where section.items.isEmpty, .dailyDiscover where section.items.isEmpty:
+            ShimmerShelf(title: section.displayTitle, style: .songs)
         case .keepListening:
             mixedSection(section)
         case .forgottenFavorites, .dailyDiscover:
@@ -277,6 +297,15 @@ struct HomeScreenView: View {
             systemImage: "wifi.slash",
             description: Text(error.localizedDescription)
         )
+    }
+}
+
+/// Holds the rows on screen still when a shelf is added above them
+private struct KeepsRowsInPlace: ViewModifier {
+    @State private var topRow: String?
+
+    func body(content: Content) -> some View {
+        content.scrollPosition(id: $topRow, anchor: .top)
     }
 }
 

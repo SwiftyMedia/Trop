@@ -29,7 +29,7 @@ final class PodcastDetailViewModel {
         error = nil
 
         do {
-            let json = try await innerTube.browse(browseId: browseId)
+            let json = try await innerTube.browseNode(browseId: browseId)
             let parsed = PodcastDetailInfo(YouTubeMusicPodcastParser.page(in: json), browseId: browseId)
             Log.podcastDetail.debug("title=\(parsed.title) author=\(parsed.author ?? "nil") episodes=\(parsed.episodes.count)")
             podcast = parsed

@@ -12,15 +12,15 @@ actor SearchService {
     nonisolated static let shared = SearchService()
     private let innerTube = InnerTubeClient.tropShared
     private let db = DatabaseService.shared
-    private var searchTask: Task<[String: Any], Error>?
+    private var searchTask: Task<JSONNode, Error>?
     private var searchGeneration = 0
 
-    func search(query: String, params: String? = nil, client: YouTubeClient = .webRemix) async throws -> [String: Any] {
+    func search(query: String, params: String? = nil, client: YouTubeClient = .webRemix) async throws -> JSONNode {
         searchTask?.cancel()
         searchGeneration += 1
         let generation = searchGeneration
-        let task = Task { () -> [String: Any] in
-            try await innerTube.search(query: query, params: params, client: client)
+        let task = Task { () -> JSONNode in
+            try await innerTube.searchNode(query: query, params: params, client: client)
         }
         searchTask = task
         let result = try await task.value
@@ -32,7 +32,7 @@ actor SearchService {
     func suggestions(query: String) async -> [YouTubeMusicSearchSuggestion] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
         do {
-            let json = try await innerTube.musicSearchSuggestions(query: query, client: .webRemix)
+            let json = try await innerTube.musicSearchSuggestionsNode(query: query, client: .webRemix)
             return YouTubeMusicSearchParser.suggestions(in: json)
         } catch {
             return []

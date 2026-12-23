@@ -45,11 +45,11 @@ final class ExploreViewModel {
         let region = SettingsStore.shared.contentCountry
         Log.explore.debug("Explore fetch start browseId=\(YouTubeMusicExploreParser.exploreBrowseId)")
         do {
-            let json = try await InnerTubeClient.tropShared.browse(
+            let json = try await InnerTubeClient.tropShared.browseNode(
                 browseId: YouTubeMusicExploreParser.exploreBrowseId,
                 formData: ["selectedValues": [region]]
             )
-            Log.explore.debug("Explore fetch ok topKeys=\((json.keys.sorted()))")
+            Log.explore.debug("Explore fetch ok topKeys=\(json.members.map(\.key).sorted())")
             sections = YouTubeMusicExploreParser.sections(in: json).map(ExploreSection.init)
             await applyRegionalTrending(region: region)
             let moodCount = sections.reduce(0) { $0 + $1.moods.count }
@@ -77,8 +77,8 @@ final class ExploreViewModel {
             return
         }
         guard let playlistId = try? await RegionalCharts.trendingPlaylistId(country: region, using: InnerTubeClient.tropShared),
-              let (_, rows) = try? await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId) else { return }
-        let songs = YouTubeMusicPlaylistParser.songs(inRows: rows).map(SongItem.init)
+              let page = try? await SyncBridge.playlistDetail.playlistPage(playlistId: playlistId) else { return }
+        let songs = page.songs.map(SongItem.init)
         guard !songs.isEmpty else { return }
         sections[index].items = songs.map(YTItem.song)
         sections[index].kind = .rows
@@ -90,7 +90,7 @@ final class ExploreViewModel {
     static func loadMoodDetail(_ mood: MoodItem) async -> [ExploreSection] {
         Log.explore.debug("Explore mood '\(mood.title)' fetch params=\(mood.params ?? "none")")
         do {
-            let json = try await InnerTubeClient.tropShared.browse(
+            let json = try await InnerTubeClient.tropShared.browseNode(
                 browseId: YouTubeMusicExploreParser.moodsCategoryBrowseId,
                 params: mood.params
             )

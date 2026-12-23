@@ -150,14 +150,10 @@ enum PlaylistMembership {
     }
 
     private static func fetchRemoteSetVideoIds(playlistId: String) async throws -> [String: String] {
-        let (_, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
+        let page = try await SyncBridge.playlistDetail.playlistPage(playlistId: playlistId)
         var result: [String: String] = [:]
-        for row in rows {
-            guard let renderer = row["musicResponsiveListItemRenderer"] as? [String: Any],
-                  let song = SongItem.from(renderer),
-                  let setVideoId = song.setVideoId,
-                  result[song.videoId] == nil else { continue }
-            result[song.videoId] = setVideoId
+        for song in page.songs where result[song.videoId] == nil {
+            result[song.videoId] = song.setVideoId
         }
         return result
     }

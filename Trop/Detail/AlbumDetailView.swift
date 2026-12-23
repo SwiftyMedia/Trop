@@ -31,7 +31,7 @@ final class AlbumDetailViewModel {
         error = nil
 
         do {
-            let json = try await innerTube.browse(browseId: browseId)
+            let json = try await innerTube.browseNode(browseId: browseId)
             Log.albumDetailViewModel.debug("Got browse response, parsing...")
             let parsed = AlbumDetailInfo(YouTubeMusicAlbumParser.page(in: json), browseId: browseId)
             album = parsed

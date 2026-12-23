@@ -124,6 +124,47 @@ struct ShimmerChips: View {
     }
 }
 
+/// Home shelf placeholder, as tall as the loaded shelf so the rows below it stay put
+struct ShimmerShelf: View {
+    enum Style { case songs, cards }
+
+    let title: String
+    let style: Style
+
+    var body: some View {
+        HorizontalSection(title: title, vSpacing: 8, contentVerticalPadding: 0) {
+            switch style {
+            case .songs:
+                LazyHGrid(rows: Array(repeating: GridItem(.fixed(60)), count: 4), spacing: 12) {
+                    ForEach(0..<8, id: \.self) { _ in ShimmerRow().frame(width: 280) }
+                }
+            case .cards:
+                HStack(spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in ShimmerCard().frame(height: 220, alignment: .top) }
+                }
+            }
+        }
+        .padding(.top, style == .cards ? 8 : 0)
+    }
+}
+
+/// Stands in for the feed at the end of Home while it loads
+struct ShimmerFeed: View {
+    var body: some View {
+        ForEach(0..<2, id: \.self) { _ in
+            VStack(alignment: .leading, spacing: 8) {
+                ShimmerSectionTitle()
+                HStack(spacing: 12) {
+                    ForEach(0..<4, id: \.self) { _ in ShimmerCard().frame(height: 220, alignment: .top) }
+                }
+                .padding(.horizontal, DesignTokens.screenHPadding)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+        }
+    }
+}
+
 // MARK: - ShimmerLoadingView
 
 struct ShimmerLoadingView: View {

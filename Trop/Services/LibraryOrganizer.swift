@@ -258,8 +258,8 @@ enum LibraryOrganizer {
 
     private static func playlistPage(_ playlistId: String) async throws -> PlaylistDetailInfo {
         let bareId = key(for: playlistId)
-        let page = try await InnerTubeClient.tropShared.browse(browseId: "VL" + bareId)
-        return PlaylistDetailInfo(YouTubeMusicPlaylistParser.page(firstPage: page, rows: []), playlistId: bareId)
+        let page = try await InnerTubeClient.tropShared.browseNode(browseId: "VL" + bareId)
+        return PlaylistDetailInfo(YouTubeMusicPlaylistParser.page(firstPage: page), playlistId: bareId)
     }
 
     private static func updateStoredPlaylists(

@@ -1,5 +1,5 @@
 {
-  "originHash" : "52a2dd714b48d14dbd870f5092c0e458824b6d4b3c6af7f268a0264f7dce08e7",
+  "originHash" : "52ea4660aaabbf127b049f7991117a4b31ac204c746d70a23adb766df7e0e762",
   "pins" : [
     {
       "identity" : "google-cast-ios-sdk",
@@ -62,6 +62,15 @@
       "state" : {
         "revision" : "ede8477df19d2a903ce02ec21680229bf0e00f41",
         "version" : "0.0.1"
+      }
+    },
+    {
+      "identity" : "swiftytube",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SwiftyMedia/SwiftyTube.git",
+      "state" : {
+        "revision" : "b1bcda0555526d81f23c9551f60f39a3184fae3f",
+        "version" : "0.1.8"
       }
     }
   ],

@@ -220,7 +220,7 @@
 				14B578DA2FF20000006B3990 /* XCRemoteSwiftPackageReference "GRDB.swift" */,
 				14B578DD2FF20DCC006B3990 /* XCRemoteSwiftPackageReference "Nuke" */,
 				14B578E32FF20DCF006B3990 /* XCRemoteSwiftPackageReference "Marquee" */,
-				14B578F12FF21000006B3990 /* XCLocalSwiftPackageReference "../SwiftyTube" */,
+				14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */,
 				14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -506,13 +506,6 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		14B578F12FF21000006B3990 /* XCLocalSwiftPackageReference "../SwiftyTube" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = ../SwiftyTube;
-		};
-/* End XCLocalSwiftPackageReference section */
-
 /* Begin XCRemoteSwiftPackageReference section */
 		14B578D72FF1AB43006B3990 /* XCRemoteSwiftPackageReference "MPVKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -544,6 +537,14 @@
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 0.3.0;
+			};
+		};
+		14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/SwiftyMedia/SwiftyTube.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.1.8;
 			};
 		};
 		14B579012FF30001006B3990 /* XCRemoteSwiftPackageReference "google-cast-ios-sdk" */ = {
@@ -579,7 +580,7 @@
 		};
 		14B578F22FF21001006B3990 /* SwiftyTube */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 14B578F12FF21000006B3990 /* XCLocalSwiftPackageReference "../SwiftyTube" */;
+			package = 14B578F12FF21000006B3990 /* XCRemoteSwiftPackageReference "SwiftyTube" */;
 			productName = SwiftyTube;
 		};
 		14B579022FF30002006B3990 /* GoogleCastDynamic */ = {

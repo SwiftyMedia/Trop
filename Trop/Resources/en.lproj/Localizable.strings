@@ -122,6 +122,7 @@
 "Couldn't load report options" = "Couldn't load report options";
 "Couldn't load your homescreen" = "Couldn't load your homescreen";
 "Couldn't load your uploads." = "Couldn't load your uploads.";
+"Couldn't log in to Discord. Please try again." = "Couldn't log in to Discord. Please try again.";
 "Country" = "Country";
 "Cover" = "Cover";
 "Cover, folder and visibility on this device" = "Cover, folder and visibility on this device";
@@ -158,10 +159,11 @@
 "Details Template" = "Details Template";
 "Disabled providers are skipped when fetching lyrics." = "Disabled providers are skipped when fetching lyrics.";
 "Discord" = "Discord";
-"Discord Rich Presence uses Discord's Social SDK. Token stays encrypted in Keychain." = "Discord Rich Presence uses Discord's Social SDK. Token stays encrypted in Keychain.";
+"Discord isn't accepting Trop's connection, so your songs won't show there for now." = "Discord isn't accepting Trop's connection, so your songs won't show there for now.";
 "Discover a bug? Let us know" = "Discover a bug? Let us know";
 "Dislike" = "Dislike";
 "Dismiss" = "Dismiss";
+"Don't Change" = "Don't Change";
 "Done" = "Done";
 "Download" = "Download";
 "Download Quality" = "Download Quality";
@@ -280,6 +282,7 @@
 "Loading podcast…" = "Loading podcast…";
 "Loading songs..." = "Loading songs...";
 "Loading songs…" = "Loading songs…";
+"Logged in" = "Logged in";
 "Login" = "Login";
 "Logout" = "Logout";
 "Long listens" = "Long listens";
@@ -611,12 +614,15 @@
 "Watching" = "Watching";
 "What's going on?" = "What's going on?";
 "When off, searches and playback are not recorded locally." = "When off, searches and playback are not recorded locally.";
+"While a song plays, this changes your status on all your devices." = "While a song plays, this changes your status on all your devices.";
 "Wi-Fi Only" = "Wi-Fi Only";
 "Wider mix around this song" = "Wider mix around this song";
 "Workout" = "Workout";
 "Yesterday" = "Yesterday";
+"You log in on Discord's own page. Trop keeps the login encrypted in your Keychain." = "You log in on Discord's own page. Trop keeps the login encrypted in your Keychain.";
 "YouTube Music does not support this file format. Convert it to MP3, M4A, WMA, FLAC, or OGG before uploading. Ogg Opus files (.opus) are also supported." = "YouTube Music does not support this file format. Convert it to MP3, M4A, WMA, FLAC, or OGG before uploading. Ogg Opus files (.opus) are also supported.";
 "YouTube Music uploads must be smaller than 300 MB." = "YouTube Music uploads must be smaller than 300 MB.";
+"Your Discord login expired. Please log in again." = "Your Discord login expired. Please log in again.";
 "Your Playlists" = "Your Playlists";
 "Your daily discover" = "Your daily discover";
 "Your recent searches will appear here." = "Your recent searches will appear here.";

@@ -122,6 +122,7 @@
 "Couldn't load report options" = "无法加载举报选项";
 "Couldn't load your homescreen" = "无法加载主页";
 "Couldn't load your uploads." = "无法加载你的上传内容。";
+"Couldn't log in to Discord. Please try again." = "无法登录 Discord。请重试。";
 "Country" = "国家/地区";
 "Cover" = "封面";
 "Cover, folder and visibility on this device" = "此设备上的封面、文件夹和可见性";
@@ -158,10 +159,11 @@
 "Details Template" = "详情模板";
 "Disabled providers are skipped when fetching lyrics." = "获取歌词时会跳过已停用的提供方。";
 "Discord" = "Discord";
-"Discord Rich Presence uses Discord's Social SDK. Token stays encrypted in Keychain." = "Discord Rich Presence 使用 Discord Social SDK。令牌会加密保存在钥匙串中。";
+"Discord isn't accepting Trop's connection, so your songs won't show there for now." = "Discord 目前不接受 Trop 的连接，因此你的歌曲暂时不会显示在 Discord 上。";
 "Discover a bug? Let us know" = "发现错误？让我们知道";
 "Dislike" = "讨厌";
 "Dismiss" = "忽略";
+"Don't Change" = "不更改";
 "Done" = "完成";
 "Download" = "下载";
 "Download Quality" = "下载质量";
@@ -280,6 +282,7 @@
 "Loading podcast…" = "正在加载播客…";
 "Loading songs..." = "正在加载歌曲...";
 "Loading songs…" = "正在加载歌曲…";
+"Logged in" = "已登录";
 "Login" = "登录";
 "Logout" = "退出登录";
 "Long listens" = "长时间聆听";
@@ -611,12 +614,15 @@
 "Watching" = "观看中";
 "What's going on?" = "发生了什么？";
 "When off, searches and playback are not recorded locally." = "关闭后，搜索和播放记录不会保存在本地。";
+"While a song plays, this changes your status on all your devices." = "播放歌曲时，这会更改你在所有设备上的状态。";
 "Wi-Fi Only" = "仅 Wi‑Fi";
 "Wider mix around this song" = "围绕此歌曲的更广泛混合";
 "Workout" = "健身";
 "Yesterday" = "昨天";
+"You log in on Discord's own page. Trop keeps the login encrypted in your Keychain." = "你将在 Discord 官方页面登录。Trop 会将登录信息加密保存在钥匙串中。";
 "YouTube Music does not support this file format. Convert it to MP3, M4A, WMA, FLAC, or OGG before uploading. Ogg Opus files (.opus) are also supported." = "YouTube Music 不支持此文件格式。请先转换为 MP3、M4A、WMA、FLAC 或 OGG 再上传。也支持 Ogg Opus 文件 (.opus)。";
 "YouTube Music uploads must be smaller than 300 MB." = "上传到 YouTube Music 的文件必须小于 300 MB。";
+"Your Discord login expired. Please log in again." = "Discord 登录已过期。请重新登录。";
 "Your Playlists" = "你的播放列表";
 "Your daily discover" = "你的每日发现";
 "Your recent searches will appear here." = "你最近的搜索会显示在这里。";

@@ -25,12 +25,12 @@
       ],
       "versions": [
         {
-          "version": "0.0.7",
-          "buildVersion": "6",
-          "date": "2026-12-11T16:37:08Z",
-          "localizedDescription": "## What's Changed\n* Refactor Lyrics Service and View for Improved Caching and Performance by @686udjie in https://github.com/SwiftyMedia/Trop/pull/36\n\n\n**Full Changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.6...v0.0.7\n\n[Discord](https://discord.gg/QrMwZAfU97)",
-          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.7/Trop.ipa",
-          "size": 36868899,
+          "version": "0.0.8",
+          "buildVersion": "11",
+          "date": "2026-12-24T15:17:25Z",
+          "localizedDescription": "## Changes\n\n- fuck github (9d6b46b)\n- chore: bump SwiftyTube to 0.1.8 (e0965fd)\n- perf: open Home and the first video faster, and fix pull to refresh (5a12a96)\n- chore(deps): update SwiftyTube to 0.1.7 (aee71aa)\n- fix(appearance): smooth the Match Artwork switch (8a78159)\n- fix(player): play live streams without a duration (bbc24a0)\n- fix(player): keep YouTube Music's metadata and stop autoplay repeats (b971a1d)\n- fix(playlists): keep playlist ids intact in share links and search (258420d)\n- Feat/parity (#43) (f1ffad4)\n- Feat/themes speed pitch (#42) (f8347b9)\n- Feat/pl artwork (#41) (1da9473)\n- feat(downloads): add optional video downloads and speed up downloads (#40) (0ed93b7)\n- Feat/local (#39) (4a4190a)\n- feat(googgle cast): Add Google cast support (9914c21)\n- feat: Enhance FullPlayerView with queue list frame tracking and improve drag gesture handling (fdd3825)\n\n**Full changelog**: https://github.com/SwiftyMedia/Trop/compare/v0.0.7...v0.0.8\n\n[Discord](https://discord.gg/QrMwZAfU97)",
+          "downloadURL": "https://github.com/SwiftyMedia/Trop/releases/download/v0.0.8/Trop.ipa",
+          "size": 40542835,
           "minOSVersion": "26.0"
         }
       ]

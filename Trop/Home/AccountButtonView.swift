@@ -28,7 +28,7 @@ struct AccountButtonView: View {
 
     private var fallback: some View {
         Circle()
-            .fill(Color(.systemGray4))
+            .fill(Color.themed(\.fill, else: Color(.systemGray4)))
             .frame(width: size, height: size)
             .overlay(
                 Text("T")

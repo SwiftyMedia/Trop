@@ -151,13 +151,55 @@ final class SettingsStore {
         didSet { Self.defaults.set(themeMode.rawValue, forKey: Keys.themeMode) }
     }
 
-    var accentColor: Color = AccentPreset.all[0].color
+    /// The accent the whole app tints with
+    var accentColor: Color { palette?.accent ?? presetAccentColor }
+
+    var onAccentColor: Color { palette?.onAccent ?? Self.label(on: presetAccentColor) }
+
+    /// White, unless it falls under WCAG's 3:1 for icons and large text, as on Amber
+    private static func label(on color: Color) -> Color {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+        UIColor(color).getRed(&red, green: &green, blue: &blue, alpha: nil)
+        func linear(_ value: CGFloat) -> CGFloat {
+            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        let luminance = 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        return 1.05 / (luminance + 0.05) >= 3 ? .white : .black
+    }
+
+    /// The picked preset's color, also the theme's seed while the artwork gives none
+    private var presetAccentColor: Color {
+        AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+    }
 
     var accentName: String {
         didSet {
             Self.defaults.set(accentName, forKey: Keys.accentName)
-            accentColor = AccentPreset.all.first { $0.name == accentName }?.color ?? AccentPreset.all[0].color
+            refreshPalette()
         }
+    }
+
+    /// Colors the whole app from the playing song's artwork, Material You style
+    var matchArtwork: Bool {
+        didSet {
+            Self.defaults.set(matchArtwork, forKey: Keys.matchArtwork)
+            refreshPalette()
+        }
+    }
+
+    /// Set by NowPlaying; nil when the artwork has no usable color
+    var artworkSeedColor: UIColor? {
+        didSet { refreshPalette() }
+    }
+
+    /// The artwork theme's colors; nil keeps the system look
+    private(set) var palette: ThemePalette?
+
+    /// Changes with the effective accent, for menu pickers that only repaint their tint when rebuilt
+    var accentIdentity: String { palette?.id ?? accentName }
+
+    private func refreshPalette() {
+        palette = matchArtwork ? ThemePalette(seed: artworkSeedColor ?? UIColor(presetAccentColor)) : nil
     }
 
     var playerBackgroundStyle: PlayerBackgroundStyle {
@@ -249,9 +291,24 @@ final class SettingsStore {
         didSet { Self.defaults.set(crossfadeKeepAlbumsGapless, forKey: Keys.crossfadeKeepAlbumsGapless) }
     }
 
-    /// Playback speed for podcast episodes; songs always play at 1×
+    /// Playback speed for podcast episodes; songs use `songPlaybackSpeed`
     var podcastPlaybackSpeed: Double {
         didSet { Self.defaults.set(podcastPlaybackSpeed, forKey: Keys.podcastPlaybackSpeed) }
+    }
+
+    /// Playback speed for songs; the key stays unless linked or moved by `songPitch`
+    var songPlaybackSpeed: Double {
+        didSet { Self.defaults.set(songPlaybackSpeed, forKey: Keys.songPlaybackSpeed) }
+    }
+
+    /// Song pitch shift in semitones; the tempo stays
+    var songPitch: Int {
+        didSet { Self.defaults.set(songPitch, forKey: Keys.songPitch) }
+    }
+
+    /// Song pitch follows the speed, like a record played faster; `songPitch` waits until it's off
+    var songSpeedPitchLinked: Bool {
+        didSet { Self.defaults.set(songSpeedPitchLinked, forKey: Keys.songSpeedPitchLinked) }
     }
 
     var autoplaySimilar: Bool {
@@ -339,6 +396,11 @@ final class SettingsStore {
         didSet { Self.defaults.set(downloadQuality.rawValue, forKey: Keys.downloadQuality) }
     }
 
+    /// Keeps the video of downloads that have one, next to their audio
+    var downloadVideos: Bool {
+        didSet { Self.defaults.set(downloadVideos, forKey: Keys.downloadVideos) }
+    }
+
     var wifiOnlyDownloads: Bool {
         didSet { Self.defaults.set(wifiOnlyDownloads, forKey: Keys.wifiOnlyDownloads) }
     }
@@ -399,6 +461,7 @@ final class SettingsStore {
     private enum Keys {
         static let themeMode = "settings.themeMode"
         static let accentName = "settings.accentName"
+        static let matchArtwork = "settings.matchArtwork"
         static let playerBackgroundStyle = "settings.playerBackgroundStyle"
         static let defaultTab = "settings.defaultTab"
         static let lyricsFontSize = "settings.lyricsFontSize"
@@ -417,6 +480,9 @@ final class SettingsStore {
         static let crossfadeMatchBeats = "settings.crossfadeMatchBeats"
         static let crossfadeKeepAlbumsGapless = "settings.crossfadeKeepAlbumsGapless"
         static let podcastPlaybackSpeed = "settings.podcastPlaybackSpeed"
+        static let songPlaybackSpeed = "settings.songPlaybackSpeed"
+        static let songPitch = "settings.songPitch"
+        static let songSpeedPitchLinked = "settings.songSpeedPitchLinked"
         static let libraryCollectionSort = "settings.libraryCollectionSort"
         static let libraryGridColumns = "settings.libraryGridColumns"
         static let autoplaySimilar = "settings.autoplaySimilar"
@@ -437,6 +503,7 @@ final class SettingsStore {
         static let trackSearchHistory = "settings.trackSearchHistory"
         static let trackPlayHistory = "settings.trackPlayHistory"
         static let downloadQuality = "settings.downloadQuality"
+        static let downloadVideos = "settings.downloadVideos"
         static let wifiOnlyDownloads = "settings.wifiOnlyDownloads"
         static let autoDownloadOnLike = "settings.autoDownloadOnLike"
         static let autoDownloadNewEpisodes = "settings.autoDownloadNewEpisodes"
@@ -466,10 +533,8 @@ final class SettingsStore {
     private init() {
         let d = Self.defaults
         themeMode = Self.loadEnum(Keys.themeMode, default: .system)
-        accentColor = AccentPreset.all
-            .first { $0.name == (d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name) }?
-            .color ?? AccentPreset.all[0].color
         accentName = d.string(forKey: Keys.accentName) ?? AccentPreset.all[0].name
+        matchArtwork = Self.load(Keys.matchArtwork, default: false)
         playerBackgroundStyle = Self.loadEnum(Keys.playerBackgroundStyle, default: .dynamic)
         // Migrated when Explore took index 2 (was Search): stored 2 → 3.
         let storedTab = Self.load(Keys.defaultTab, default: 0)
@@ -494,6 +559,9 @@ final class SettingsStore {
         crossfadeMatchBeats = Self.load(Keys.crossfadeMatchBeats, default: true)
         crossfadeKeepAlbumsGapless = Self.load(Keys.crossfadeKeepAlbumsGapless, default: true)
         podcastPlaybackSpeed = min(3, max(0.5, Self.load(Keys.podcastPlaybackSpeed, default: 1 as Double)))
+        songPlaybackSpeed = min(2, max(0.5, Self.load(Keys.songPlaybackSpeed, default: 1 as Double)))
+        songPitch = min(12, max(-12, Self.load(Keys.songPitch, default: 0)))
+        songSpeedPitchLinked = Self.load(Keys.songSpeedPitchLinked, default: false)
         autoplaySimilar = Self.load(Keys.autoplaySimilar, default: true)
         persistQueue = Self.load(Keys.persistQueue, default: false)
         lastRadioStyle = Self.loadEnum(Keys.lastRadioStyle, default: .similar)
@@ -512,6 +580,7 @@ final class SettingsStore {
         trackSearchHistory = Self.load(Keys.trackSearchHistory, default: true)
         trackPlayHistory = Self.load(Keys.trackPlayHistory, default: true)
         downloadQuality = Self.loadEnum(Keys.downloadQuality, default: .auto)
+        downloadVideos = Self.load(Keys.downloadVideos, default: false)
         wifiOnlyDownloads = Self.load(Keys.wifiOnlyDownloads, default: false)
         autoDownloadOnLike = Self.load(Keys.autoDownloadOnLike, default: false)
         autoDownloadNewEpisodes = Self.load(Keys.autoDownloadNewEpisodes, default: false)
@@ -524,6 +593,7 @@ final class SettingsStore {
         syncSongs = Self.load(Keys.syncSongs, default: true)
         canvasEnabled = Self.load(Keys.canvasEnabled, default: false)
         canvasOverCellular = Self.load(Keys.canvasOverCellular, default: false)
+        refreshPalette()
     }
 }
 

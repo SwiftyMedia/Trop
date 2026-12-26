@@ -17,7 +17,8 @@ struct AsyncImageView: View {
     var body: some View {
         GeometryReader { geometry in
             Group {
-                if let image = loadedImage {
+                // A cover already in memory draws at once, with no placeholder or fade
+                if let image = loadedImage ?? memoryCachedImage(for: geometry.size) {
                     Image(uiImage: image)
                         .resizable()
                         .aspectRatio(contentMode: contentMode)
@@ -34,33 +35,9 @@ struct AsyncImageView: View {
     }
 
     private func loadImage(targetSize: CGSize) async {
-        guard let urlString = url else {
+        guard let request = request(for: targetSize) else {
             loadedImage = nil
             return
-        }
-        let scale = displayScale
-        // Prevent zero-size layout passes from causing degenerate image cache requests.
-        let minPixels: CGFloat = 120 * scale
-        let displaySize = CGSize(
-            width: max(targetSize.width * scale, minPixels),
-            height: max(targetSize.height * scale, minPixels)
-        )
-        // Request the ladder rung covering this surface (BitChord-style),
-        // so rows, cards and headers each share one cache entry.
-        let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
-        let normalized = normalizeThumbnailURL(urlString, pixels: rung)
-        guard let url = URL(string: normalized) else {
-            loadedImage = nil
-            return
-        }
-        let request: ImageRequest
-        if contentMode == .fill {
-            request = ImageRequest(
-                url: url,
-                processors: [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)]
-            )
-        } else {
-            request = ImageRequest(url: url)
         }
         do {
             let image = try await ImagePipeline.shared.image(for: request)
@@ -74,13 +51,35 @@ struct AsyncImageView: View {
         }
     }
 
+    private func memoryCachedImage(for targetSize: CGSize) -> UIImage? {
+        guard let request = request(for: targetSize) else { return nil }
+        return ImagePipeline.shared.cache.cachedImage(for: request, caches: .memory)?.image
+    }
+
+    private func request(for targetSize: CGSize) -> ImageRequest? {
+        guard let urlString = url else { return nil }
+        let scale = displayScale
+        // Prevent zero-size layout passes from causing degenerate image cache requests.
+        let minPixels: CGFloat = 120 * scale
+        let displaySize = CGSize(
+            width: max(targetSize.width * scale, minPixels),
+            height: max(targetSize.height * scale, minPixels)
+        )
+        // Request the ladder rung covering this surface (BitChord-style),
+        // so rows, cards and headers each share one cache entry.
+        let rung = ArtworkURLs.rung(for: max(displaySize.width, displaySize.height))
+        guard let url = URL(string: normalizeThumbnailURL(urlString, pixels: rung)) else { return nil }
+        guard contentMode == .fill else { return ImageRequest(url: url) }
+        return ImageRequest(url: url, processors: [.resize(size: displaySize, unit: .pixels, contentMode: .aspectFill)])
+    }
+
     private var placeholderView: some View {
         Image(systemName: "music.note")
             .resizable()
             .scaledToFit()
             .foregroundColor(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(.systemGray6))
+            .background(Color.themed(\.fill, else: Color(.systemGray6)))
     }
 }
 

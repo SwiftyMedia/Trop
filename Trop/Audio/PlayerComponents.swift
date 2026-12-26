@@ -155,7 +155,7 @@ struct PlaybackSpeedMenu: View {
         return formatter
     }()
 
-    private static func label(for speed: Double) -> String {
+    static func label(for speed: Double) -> String {
         (formatter.string(from: NSNumber(value: speed)) ?? "\(speed)") + "×"
     }
 }

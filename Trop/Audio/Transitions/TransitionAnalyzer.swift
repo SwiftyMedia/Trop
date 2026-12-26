@@ -24,6 +24,8 @@ final class TransitionAnalyzer {
         case running
         /// nil when the song can't be read or is silent there
         case finished(SongAnalysis?)
+        /// A live stream has no beginning to bring in
+        case live
     }
 
     private var states: [Key: State] = [:]
@@ -31,9 +33,9 @@ final class TransitionAnalyzer {
     /// Analyses a song's last part up to `end`, once
     func ending(of videoId: String, url: String, end: TimeInterval) -> State {
         analysis(for: Key(videoId: videoId, edge: .end, time: Int(end.rounded()))) {
-            await Self.analyze(
+            .finished(await Self.analyze(
                 url: url, start: max(0, end - Self.endingLength), length: min(end, Self.endingLength), edge: .end
-            )
+            ))
         }
     }
 
@@ -47,33 +49,38 @@ final class TransitionAnalyzer {
                 if let file = await DownloadManager.shared.localURL(for: videoId) {
                     url = file.absoluteString
                 } else {
-                    url = try await PlaybackManager.shared.resolve(videoId: videoId).streamUrl
+                    let stream = try await PlaybackManager.shared.resolve(videoId: videoId)
+                    guard !stream.isLive else { return .live }
+                    url = stream.streamUrl
                 }
-                return await Self.analyze(url: url, start: start, length: Self.openingLength, edge: .start)
+                return .finished(await Self.analyze(url: url, start: start, length: Self.openingLength, edge: .start))
             } catch {
                 Log.crossfade.notice("Resolving \(videoId) to analyse it failed: \(error.localizedDescription)")
-                return nil
+                return .finished(nil)
             }
         }
     }
 
-    private func analysis(for key: Key, run: @escaping @MainActor () async -> SongAnalysis?) -> State {
+    private func analysis(for key: Key, run: @escaping @MainActor () async -> State) -> State {
         if let state = states[key] { return state }
         if states.count > 16 { states.removeAll() }
         states[key] = .running
         Task { [weak self] in
             let started = Date()
-            let analysis = await run()
-            self?.states[key] = .finished(analysis)
-            let beats = analysis?.beats.map {
-                String(format: "%.1f BPM, clarity %.2f, jitter %.3f", $0.tempo, $0.clarity, $0.jitter)
-            }
-            Log.crossfade.info(
-                "Analysed \(key.edge) of \(key.videoId) in \(String(format: "%.1f", Date().timeIntervalSince(started)))s: "
-                    + (analysis == nil ? "unreadable or silent" : beats ?? "no beat")
-            )
+            let state = await run()
+            self?.states[key] = state
+            let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
+            Log.crossfade.info("Analysed \(key.edge) of \(key.videoId) in \(seconds)s: \(Self.summary(of: state))")
         }
         return .running
+    }
+
+    private static func summary(of state: State) -> String {
+        guard case .finished(let analysis) = state else { return "live" }
+        guard let analysis else { return "unreadable or silent" }
+        return analysis.beats.map {
+            String(format: "%.1f BPM, clarity %.2f, jitter %.3f", $0.tempo, $0.clarity, $0.jitter)
+        } ?? "no beat"
     }
 
     private nonisolated static func analyze(

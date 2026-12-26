@@ -25,6 +25,7 @@ struct EqualizerView: View {
             }
             .padding(.top, 20)
         }
+        .themedBackground(grouped: true)
         .navigationTitle("Equalizer")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -62,7 +63,7 @@ struct EqualizerView: View {
         .padding(16)
         .background(
             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.themed(\.groupedRow, else: Color(.secondarySystemGroupedBackground)))
         )
         .onChange(of: settings.equalizerEnabled) { _, enabled in
             _ = enabled
@@ -88,7 +89,11 @@ struct EqualizerView: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 8)
                             .background(
-                                Capsule().fill(isSelected ? settings.accentColor : Color(.secondarySystemGroupedBackground))
+                                Capsule().fill(
+                                    isSelected
+                                        ? settings.accentColor
+                                        : Color.themed(\.groupedRow, else: Color(.secondarySystemGroupedBackground))
+                                )
                             )
                             .foregroundStyle(isSelected ? Color.white : Color.primary)
                     }

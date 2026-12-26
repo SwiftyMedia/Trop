@@ -76,6 +76,25 @@ enum PlaybackQueue {
         }
     }
 
+    /// Plays a song from a shared link, its radio after it; the radio also supplies the song's title and artist
+    static func playLinkedSong(videoId: String, log: AppLogger) {
+        SleepTimerController.shared.noteUserInteraction()
+        Task { @MainActor in
+            do {
+                let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
+                guard let index = radio.songs.firstIndex(where: { $0.videoId == videoId }) else {
+                    log.error("The linked song wasn't in its radio")
+                    return
+                }
+                let kept = BlockList.shared.filterRadio(radio.songs, currentIndex: index)
+                NowPlaying.shared.setQueue(kept.songs, startIndex: kept.currentIndex)
+                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
+            } catch {
+                log.error("Playing the link failed: \(error)")
+            }
+        }
+    }
+
     /// Swaps the radio in as the queue, minus blocked songs, keeping the playing song current
     private static func adoptRadio(_ radio: (songs: [SongItem], currentIndex: Int)) {
         let kept = BlockList.shared.filterRadio(radio.songs, currentIndex: radio.currentIndex)

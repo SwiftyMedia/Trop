@@ -13,7 +13,7 @@ struct PlayerSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 SettingsNavigationRow("Equalizer", icon: "slider.vertical.3") {
                     EqualizerView()
@@ -30,6 +30,14 @@ struct PlayerSettingsView: View {
                 SettingsToggleRow("Gapless Playback", icon: "arrow.right.arrow.left", isOn: $settings.gaplessPlayback)
             } header: {
                 Text("Audio")
+            }
+
+            Section {
+                SettingsNavigationRow("TV Sign-In", icon: "tv") {
+                    TVSignInView()
+                }
+            } footer: {
+                Text("For YouTube Premium audio quality.")
             }
 
             Section {

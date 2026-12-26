@@ -87,39 +87,6 @@ sanitize_framework_binaries() {
     done
 }
 
-# discord_partner_sdk links its Swift dependencies as @rpath/libswift*.dylib but
-# only carries @executable_path/Frameworks as a runpath, so dyld never looks in
-# /usr/lib/swift where iOS already ships those libraries (the main binary links
-# them by absolute path). Embedding our own copies would load a second Swift
-# runtime into the process and crash on duplicate classes. Instead, add
-# /usr/lib/swift as an LC_RPATH on every bundled Mach-O that references
-# @rpath/libswift* so the system copies are used.
-add_swift_runtime_rpath() {
-    local app="$1"
-    local fwdir="$app/Frameworks"
-    [ -d "$fwdir" ] || return 0
-    local bin dep patched=0
-    while IFS= read -r -d '' bin; do
-        local needs=0
-        while IFS= read -r dep; do
-            case "$dep" in
-                @rpath/libswift*.dylib) needs=1; break ;;
-            esac
-        done < <(otool -L "$bin" 2>/dev/null | awk 'NR > 1 { print $1 }')
-        [ "$needs" = "1" ] || continue
-        if otool -l "$bin" 2>/dev/null | grep -A2 LC_RPATH | grep -q "/usr/lib/swift"; then
-            continue
-        fi
-        chmod +w "$bin" 2>/dev/null || true
-        if install_name_tool -add_rpath "/usr/lib/swift" "$bin" 2>/dev/null; then
-            patched=$((patched + 1))
-        else
-            echo "Warning: failed to add /usr/lib/swift rpath to $bin"
-        fi
-    done < <( { printf '%s\0' "$app/$APPLICATION_NAME"; find "$fwdir" -mindepth 2 -maxdepth 2 -type f -print0; } 2>/dev/null )
-    [ "$patched" -gt 0 ] && echo "Added /usr/lib/swift rpath to $patched binary(ies)"
-}
-
 APPLICATION_NAME=Trop
 PROJECT_NAME=Trop
 # MPVKit and FFmpegKit both ship ffmpeg libraries whose framework names differ
@@ -261,10 +228,6 @@ cp -r "$DD_APP_PATH" "$OUTPUT_APP_PATH"
 
 # Strip any leftover duplicate/extra Mach-O binaries from embedded frameworks
 sanitize_framework_binaries "$OUTPUT_APP_PATH"
-
-# Let @rpath/libswift* references in embedded frameworks resolve against the
-# Swift runtime iOS already provides in /usr/lib/swift (Discord SDK)
-add_swift_runtime_rpath "$OUTPUT_APP_PATH"
 
 codesign --remove "$OUTPUT_APP_PATH" || true
 rm -rf "$OUTPUT_APP_PATH/_CodeSignature"

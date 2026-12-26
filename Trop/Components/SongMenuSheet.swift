@@ -47,6 +47,10 @@ struct SongMenuSheet: View {
                     }
                     MenuDivider()
                     downloadRow
+                    if UploadLibrary.shared.canDelete(song) {
+                        MenuDivider()
+                        DeleteUploadRow(song: song) { dismiss() }
+                    }
                     if let isEpisodePlayed {
                         MenuDivider()
                         MenuRow(
@@ -230,7 +234,7 @@ struct SongMenuSheet: View {
                     .disabled(true)
             case .notStarted, .failed:
                 MenuRow(icon: "arrow.down.circle", title: "Download") {
-                    Task { await downloadManager.download(song: song) }
+                    Task { await downloadManager.download(song: song, first: true) }
                 }
             }
         }

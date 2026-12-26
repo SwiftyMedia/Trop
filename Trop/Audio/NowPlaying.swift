@@ -37,6 +37,9 @@ final class NowPlaying {
         return primary
     }
 
+    /// Theme seed picked per track, so replays and artwork upgrades keep the same colors
+    @ObservationIgnored private var artworkSeedCache: [String: UIColor?] = [:]
+
     var queueSongs: [SongItem] = []
     var queueIndex = 0
 
@@ -333,8 +336,9 @@ final class NowPlaying {
         thumbnailUrl: String? = nil
     ) {
         guard self.videoId == videoId else { return }
-        if let title, !title.isEmpty { self.title = title }
-        if let artist, !artist.isEmpty {
+        // The queued song's YouTube Music title and artists win; the stream's ("Release - Topic") only fill gaps
+        if let title, !title.isEmpty, self.title.isEmpty { self.title = title }
+        if let artist, !artist.isEmpty, self.artists.isEmpty, self.artist.isEmpty {
             let cleaned = cleanArtistDisplay(artist)
             self.artist = cleaned
             self.artists = cleaned
@@ -446,23 +450,28 @@ final class NowPlaying {
         }
     }
 
-    /// Continues playback with a radio queue built from the last song when the
-    /// queue runs out and "Autoplay Similar" is enabled.
+    /// Continues with the ended song's radio when the queue runs out and "Autoplay Similar" is on
     private func autoplaySimilar(from videoId: String) {
         Task {
             do {
                 let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
-                let songs = BlockList.shared.filter(radio.songs)
-                guard !songs.isEmpty else {
+                // Something else started while the radio loaded
+                guard self.videoId == videoId else { return }
+                // The radio opens with the song that just ended, so play on from the one after it
+                let endedIndex = radio.songs.firstIndex { $0.videoId == videoId }
+                let afterEnded = endedIndex.map { radio.songs[($0 + 1)...] } ?? radio.songs[...]
+                let upcoming = BlockList.shared.filter(afterEnded.filter { $0.videoId != videoId })
+                guard let next = upcoming.first else {
                     isPlaying = false
                     return
                 }
-                self.queueSongs = songs
-                self.queueIndex = 0
+                // The ended song stays first, so Previous goes back to it
+                let ended = queueSongs.dropFirst(queueIndex).prefix(1).filter { $0.videoId == videoId }
+                self.queueSongs = ended + upcoming
+                self.queueIndex = ended.count
                 self.isShuffleOn = false
-                let first = songs[0]
-                update(with: first)
-                try await PlaybackManager.shared.resolveAndPlay(videoId: first.videoId)
+                update(with: next)
+                try await PlaybackManager.shared.resolveAndPlay(videoId: next.videoId)
                 self.persistQueueState()
             } catch {
                 Log.nowPlaying.error("Autoplay similar failed: \(error)")
@@ -571,12 +580,33 @@ final class NowPlaying {
     }
 
     @MainActor
-    private func updateDominantColors(from uiImage: UIImage?) {
+    private func updateDominantColors(from uiImage: UIImage?, videoId: String) {
+        guard videoId == lastLoadedVideoId else { return }
+        updateArtworkSeed(from: uiImage, videoId: videoId)
         guard let uiImage = uiImage else {
             self.dominantColors = [Color(red: 0.15, green: 0.15, blue: 0.2), Color(red: 0.05, green: 0.05, blue: 0.08)]
             return
         }
         self.dominantColors = uiImage.extractDominantColors()
+    }
+
+    /// Hands the artwork's seed color to the settings store, which themes the app with it when enabled
+    private func updateArtworkSeed(from image: UIImage?, videoId: String) {
+        var seed: UIColor?
+        if let image {
+            if let cached = artworkSeedCache[videoId] {
+                seed = cached
+            } else {
+                seed = image.extractThemeSeedColor()
+                if artworkSeedCache.count >= 300 { artworkSeedCache.removeAll() }
+                artworkSeedCache[videoId] = seed
+            }
+        }
+        let settings = SettingsStore.shared
+        guard seed !== settings.artworkSeedColor else { return }
+        withAnimation(.easeInOut(duration: 0.5)) {
+            settings.artworkSeedColor = seed
+        }
     }
 }
 
@@ -591,7 +621,8 @@ extension NowPlaying {
         PlayerController.shared.handleVideoStreamFailure()
         if let openedAt = streamOpenedAt {
             if Date().timeIntervalSince(openedAt) > 30 { streamRetries = 0 }
-            streamResumeAt = currentTime
+            // A live stream has no place to go back to
+            streamResumeAt = PlayerController.shared.isLiveStream ? nil : currentTime
         }
         streamOpenedAt = nil
         guard streamRetries < Self.streamRetryDelays.count else {
@@ -757,7 +788,7 @@ extension NowPlaying {
             await MainActor.run {
                 guard lastLoadedVideoId == videoId else { return }
                 if let artworkImage {
-                    publishArtwork(artworkImage)
+                    publishArtwork(artworkImage, videoId: videoId)
                 } else {
                     loadThumbnailFromCDN(videoId: videoId)
                 }
@@ -765,17 +796,20 @@ extension NowPlaying {
         }
     }
 
-    /// Publishes a loaded image as the current artwork (cropped square).
-    private func publishArtwork(_ image: UIImage) {
+    /// Publishes a loaded image as the current artwork (cropped square), if `videoId` is still the song loading
+    private func publishArtwork(_ image: UIImage, videoId: String) {
+        guard lastLoadedVideoId == videoId else { return }
         let cropped = image.centerCroppedSquare()
         thumbnailUIImage = cropped
         thumbnailImage = Image(uiImage: cropped)
         thumbnailVersion &+= 1
-        updateDominantColors(from: cropped)
+        updateDominantColors(from: cropped, videoId: videoId)
         PlayerController.shared.updateNowPlayingArtwork()
     }
 
     private func loadThumbnailFromCDN(videoId: String, thumbnailUrl: String? = nil) {
+        // Callers get here after an await, by which time another song may be loading
+        guard lastLoadedVideoId == videoId else { return }
         // Best source first: the track's own artwork upgraded to full
         // resolution, then ytimg step-downs, then the guaranteed hqdefault.
         var candidates: [String] = []
@@ -797,7 +831,7 @@ extension NowPlaying {
             thumbnailUIImage = nil
             thumbnailImage = Image(systemName: "music.note")
             thumbnailVersion &+= 1
-            updateDominantColors(from: nil)
+            updateDominantColors(from: nil, videoId: videoId)
             return
         }
 
@@ -806,7 +840,7 @@ extension NowPlaying {
         var paintedIndex: Int?
         for (index, url) in urls.enumerated() {
             if let cached = ArtworkLoader.cachedImage(for: url) {
-                publishArtwork(cached)
+                publishArtwork(cached, videoId: videoId)
                 paintedIndex = index
                 break
             }
@@ -828,7 +862,7 @@ extension NowPlaying {
                     let platformImage = try await ArtworkLoader.image(for: url)
                     await MainActor.run {
                         guard self.lastLoadedVideoId == videoId else { return }
-                        self.publishArtwork(platformImage)
+                        self.publishArtwork(platformImage, videoId: videoId)
                     }
                     return
                 } catch {
@@ -840,7 +874,7 @@ extension NowPlaying {
                     guard self.lastLoadedVideoId == videoId else { return }
                     thumbnailImage = Image(systemName: "music.note")
                     thumbnailVersion &+= 1
-                    updateDominantColors(from: nil)
+                    updateDominantColors(from: nil, videoId: videoId)
                 }
             }
         }

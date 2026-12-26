@@ -35,7 +35,7 @@ struct CommentsSheet: View {
 
                 content
             }
-            .background(Color(.systemBackground))
+            .background(Color.themed(\.groupedBackground, else: Color(.systemBackground)))
             .navigationTitle(navigationTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -125,7 +125,7 @@ struct CommentsSheet: View {
         }
         .padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.systemBackground))
+        .background(Color.themed(\.groupedBackground, else: Color(.systemBackground)))
     }
 
     /// Avatar + capsule text field, matching the inline comment bar —
@@ -301,6 +301,8 @@ struct CommentsSheet: View {
                 )
                 .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 16))
                 .listRowSeparator(.hidden)
+                // Plain rows are opaque; clear lets the sheet's background, themed or not, show
+                .listRowBackground(Color.clear)
                 .onAppear {
                     if comment.id == model.items.last?.id {
                         Task { await model.loadMore() }
@@ -315,6 +317,7 @@ struct CommentsSheet: View {
                     Spacer()
                 }
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             } else if model.moreFailed {
                 Button("Couldn't load more. Tap to retry.") {
                     Task { await model.loadMore() }
@@ -322,6 +325,7 @@ struct CommentsSheet: View {
                 .font(.footnote)
                 .foregroundStyle(settings.accentColor)
                 .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
             }
         }
         .listStyle(.plain)

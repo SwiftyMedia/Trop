@@ -7,7 +7,7 @@ import SwiftUI
 
 struct IntegrationsSettingsView: View {
     var body: some View {
-        List {
+        ThemedList {
             Section {
                 SettingsNavigationRow("Discord", icon: "gamecontroller") {
                     DiscordSettingsView()

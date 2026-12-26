@@ -15,13 +15,22 @@ struct AppearanceSettingsView: View {
     var body: some View {
         @Bindable var settings = settings
 
-        List {
+        ThemedList {
             Section {
                 SettingsPickerRow("Theme Mode", icon: "sun.max", selection: $settings.themeMode)
+                SettingsToggleRow(
+                    "Match Artwork",
+                    icon: "paintpalette",
+                    // A spring keeps its speed when a quick second tap turns it around
+                    isOn: $settings.matchArtwork.animation(.smooth(duration: 0.5))
+                )
             } header: {
                 Text("Theme")
             } footer: {
-                Text("Choose how the app follows your device appearance.")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Choose how the app follows your device appearance.")
+                    Text("Match Artwork colors the whole app from the playing song's artwork.")
+                }
             }
 
             Section {
@@ -49,7 +58,11 @@ struct AppearanceSettingsView: View {
             } header: {
                 Text("Accent Color")
             } footer: {
-                Text("Applies to buttons, highlights, and selected items.")
+                Text(
+                    settings.matchArtwork
+                        ? LocalizedStringKey("Used when the artwork has no color.")
+                        : LocalizedStringKey("Applies to buttons, highlights, and selected items.")
+                )
             }
 
             Section {
@@ -71,11 +84,15 @@ struct AppearanceSettingsView: View {
             }
 
             Section {
-                Picker("Default Tab", selection: $settings.defaultTab) {
-                    Text("Home").tag(0)
-                    Text("Library").tag(1)
-                    Text("Explore").tag(2)
-                    Text("Search").tag(3)
+                HStack {
+                    Picker("Default Tab", selection: $settings.defaultTab) {
+                        Text("Home").tag(0)
+                        Text("Library").tag(1)
+                        Text("Explore").tag(2)
+                        Text("Search").tag(3)
+                    }
+                    .id(settings.accentIdentity)
+                    .transition(.identity)
                 }
             } header: {
                 Text("General")

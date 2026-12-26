@@ -20,6 +20,8 @@ final class AccountSheetState {
     /// comments composer can link the photo to the viewer's artist page.
     var accountChannelId: String?
     var isLoginSheetPresented = false
+    /// Goes up when an expired session works again, so Home can load as the account
+    private(set) var renewedSessions = 0
     let loginModel = LoginViewModel()
 
     private let cookieStore = CookieStore()
@@ -82,6 +84,7 @@ final class AccountSheetState {
             if let channelId = info.channelId {
                 accountChannelId = channelId
                 Log.loginViewModel.debug("fetchAccountInfo: channelId=\(channelId)")
+                Task { await UploadLibrary.shared.checkForNewUploads(accountKey: channelId) }
             }
             if let url = info.thumbnailUrl {
                 accountImageUrl = url
@@ -127,7 +130,9 @@ final class AccountSheetState {
         )
         Log.loginViewModel.notice("refreshRotatedSession: reissued cookies persisted — reloading state")
         await InnerTubeClient.tropShared.loadState(from: cookieStore)
+        let wasGuest = accountName == "Guest"
         await fetchAccountInfo()
+        if wasGuest, accountName != "Guest" { renewedSessions += 1 }
     }
 }
 

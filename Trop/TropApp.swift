@@ -24,7 +24,7 @@ struct TropApp: App {
         CastController.configure()
         observePlaybackSettings()
         Task { await InnerTubeClient.tropShared.syncTropLocale() }
-        Task { @MainActor in DiscordIntegration.shared.start() }
+        Task { @MainActor in DiscordIntegration().start() }
         Task(priority: .utility) { await LyricsService.shared.pruneStored() }
         Task { @MainActor in await BlockList.shared.load() }
         // Warm up the PoToken WebView early so the first song doesn't wait on it

@@ -15,37 +15,19 @@ struct SearchSection: Identifiable {
 
 enum SearchParser {
 
-    static func parseSearchResults(from json: [String: Any]) -> [SearchSection] {
-        guard let contents = json["contents"] as? [String: Any] else { return [] }
-
-        let sectionList: [[String: Any]]?
-
-        if let tabbed = contents["tabbedSearchResultsRenderer"] as? [String: Any],
-           let tabs = tabbed["tabs"] as? [[String: Any]],
-           let firstTab = tabs.first,
-           let tabRenderer = firstTab["tabRenderer"] as? [String: Any],
-           let content = tabRenderer["content"] as? [String: Any],
-           let slr = content["sectionListRenderer"] as? [String: Any] {
-
-            sectionList = slr["contents"] as? [[String: Any]]
-
-        } else if let slr = contents["sectionListRenderer"] as? [String: Any] {
-            sectionList = slr["contents"] as? [[String: Any]]
-        } else {
-            sectionList = nil
-        }
-
-        guard let list = sectionList else { return [] }
+    static func parseSearchResults(from page: JSONNode) -> [SearchSection] {
+        let contents = page["contents"]
+        let tab = (contents?.at("tabbedSearchResultsRenderer", "tabs")).elements.first
+        let sectionList = tab?.at("tabRenderer", "content", "sectionListRenderer") ?? contents?["sectionListRenderer"]
 
         var allSections: [SearchSection] = []
 
-        for sectionDict in list {
+        for section in (sectionList?["contents"]).elements {
 
             // MARK: Top result
-            if let cardShelf = sectionDict["musicCardShelfRenderer"] as? [String: Any] {
+            if let cardShelf = section["musicCardShelfRenderer"] {
 
-                let basicHeader = (cardShelf["header"] as? [String: Any])?["musicCardShelfHeaderBasicRenderer"] as? [String: Any]
-                let title = runsText(basicHeader?["title"]) ?? "Top result"
+                let title = firstRun(cardShelf.at("header", "musicCardShelfHeaderBasicRenderer", "title")) ?? "Top result"
 
                 var items: [YTItem] = []
 
@@ -53,14 +35,8 @@ enum SearchParser {
                     items.append(top)
                 }
 
-                if let cardContents = cardShelf["contents"] as? [[String: Any]] {
-                    for itemDict in cardContents {
-                        if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-                           let item = YTItem.fromResponsiveListItem(renderer),
-                           items.first?.id != item.id {
-                            items.append(item)
-                        }
-                    }
+                for item in listItems(cardShelf) where items.first?.id != item.id {
+                    items.append(item)
                 }
 
                 if !items.isEmpty {
@@ -69,18 +45,13 @@ enum SearchParser {
             }
 
             // MARK: Shelf
-            if let shelf = sectionDict["musicShelfRenderer"] as? [String: Any] {
+            if let shelf = section["musicShelfRenderer"] {
 
-                let items: [YTItem] = (shelf["contents"] as? [[String: Any]] ?? []).compactMap { dict in
-                    guard let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any] else {
-                        return nil
-                    }
-                    return YTItem.fromResponsiveListItem(renderer)
-                }
+                let items = listItems(shelf)
 
                 guard !items.isEmpty else { continue }
 
-                if let title = runsText(shelf["title"]) {
+                if let title = firstRun(shelf["title"]) {
                     allSections.append(SearchSection(title: title, items: items))
                 } else {
                     allSections.append(contentsOf: groupItemsByType(items))
@@ -88,14 +59,9 @@ enum SearchParser {
             }
 
             // MARK: Fallback section
-            if let itemSection = sectionDict["itemSectionRenderer"] as? [String: Any] {
+            if let itemSection = section["itemSectionRenderer"] {
 
-                let items: [YTItem] = (itemSection["contents"] as? [[String: Any]] ?? []).compactMap { dict in
-                    guard let renderer = dict["musicResponsiveListItemRenderer"] as? [String: Any] else {
-                        return nil
-                    }
-                    return YTItem.fromResponsiveListItem(renderer)
-                }
+                let items = listItems(itemSection)
 
                 if !items.isEmpty {
                     allSections.append(contentsOf: groupItemsByType(items))
@@ -129,6 +95,10 @@ enum SearchParser {
 
     // MARK: - Private
 
+    private static func listItems(_ shelf: JSONNode) -> [YTItem] {
+        shelf["contents"].elements.compactMap { $0["musicResponsiveListItemRenderer"].flatMap(YTItem.fromResponsiveListItem) }
+    }
+
     private static func groupItemsByType(_ items: [YTItem]) -> [SearchSection] {
         var groups: [String: [YTItem]] = [:]
 
@@ -153,23 +123,13 @@ enum SearchParser {
         }
     }
 
-    private static func parseTopResult(from cardShelf: [String: Any]) -> YTItem? {
+    private static func parseTopResult(from cardShelf: JSONNode) -> YTItem? {
+        let nav = cardShelf["onTap"] ?? cardShelf["navigationEndpoint"]
+        let title = firstRun(cardShelf["title"]) ?? "Unknown"
+        let thumbnailUrl = cardShelf.thumbnailURL
+        let isExplicit = YouTubeMusicItemParser.isExplicit(cardShelf)
 
-        // ✅ FIX: no ?? operator (avoids tuple parsing crash)
-        var nav: [String: Any]?
-
-        if let onTap = cardShelf["onTap"] as? [String: Any] {
-            nav = onTap
-        } else if let navigationEndpoint = cardShelf["navigationEndpoint"] as? [String: Any] {
-            nav = navigationEndpoint
-        }
-
-        let title = runsText(cardShelf["title"]) ?? "Unknown"
-        let thumbnailUrl = InnerTubeJSON.musicThumbnailURL(cardShelf)
-        let isExplicit = InnerTubeBadges.isExplicit(cardShelf)
-
-        if let watch = nav?["watchEndpoint"] as? [String: Any],
-           let videoId = watch["videoId"] as? String {
+        if let watch = nav?["watchEndpoint"], let videoId = watch["videoId"]?.string {
             return .song(SongItem(
                 videoId: videoId,
                 title: title,
@@ -178,16 +138,15 @@ enum SearchParser {
                 duration: 0,
                 thumbnailUrl: thumbnailUrl,
                 isExplicit: isExplicit,
-                playlistId: watch["playlistId"] as? String
+                playlistId: watch["playlistId"]?.string
             ))
         }
 
-        guard let browse = nav?["browseEndpoint"] as? [String: Any],
-              let browseId = browse["browseId"] as? String else { return nil }
+        guard let browse = nav?["browseEndpoint"], let browseId = browse["browseId"]?.string else { return nil }
 
-        let supportedConfigs = browse["browseEndpointContextSupportedConfigs"] as? [String: Any]
-        let musicConfig = supportedConfigs?["browseEndpointContextMusicConfig"] as? [String: Any]
-        let pageType = musicConfig?["pageType"] as? String
+        let pageType = browse.at(
+            "browseEndpointContextSupportedConfigs", "browseEndpointContextMusicConfig", "pageType"
+        )?.string
 
         switch pageType {
         case "MUSIC_PAGE_TYPE_ALBUM", "MUSIC_PAGE_TYPE_AUDIOBOOK":
@@ -211,7 +170,7 @@ enum SearchParser {
 
         case "MUSIC_PAGE_TYPE_PLAYLIST":
             return .playlist(PlaylistItem(
-                id: browseId.replacingOccurrences(of: "VL", with: ""),
+                id: LibraryBrowseParser.normalizePlaylistId(browseId),
                 title: title,
                 author: nil,
                 thumbnailUrl: thumbnailUrl,
@@ -229,7 +188,7 @@ enum SearchParser {
         default:
             if browseId.hasPrefix("VL") {
                 return .playlist(PlaylistItem(
-                    id: browseId.replacingOccurrences(of: "VL", with: ""),
+                    id: LibraryBrowseParser.normalizePlaylistId(browseId),
                     title: title,
                     author: nil,
                     thumbnailUrl: thumbnailUrl,
@@ -258,11 +217,7 @@ enum SearchParser {
         }
     }
 
-    private static func runsText(_ value: Any?) -> String? {
-        guard let dict = value as? [String: Any],
-              let runs = dict["runs"] as? [[String: Any]],
-              let first = runs.first else { return nil }
-
-        return first["text"] as? String
+    private static func firstRun(_ text: JSONNode?) -> String? {
+        (text?["runs"]).elements.first?["text"]?.string
     }
 }

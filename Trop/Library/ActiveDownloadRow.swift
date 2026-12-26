@@ -11,6 +11,8 @@ struct ActiveDownloadRow: View {
     @Environment(SettingsStore.self) private var settings
     let videoId: String
     let progress: Double
+    /// The video of a song that is already saved
+    var isVideo = false
 
     @State private var title = "Downloading…"
     @State private var artist = ""
@@ -29,7 +31,7 @@ struct ActiveDownloadRow: View {
         .padding(12)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color(.secondarySystemGroupedBackground))
+                .fill(Color.themed(\.groupedRow, else: Color(.secondarySystemGroupedBackground)))
         )
         .task { await loadMetadata() }
     }
@@ -67,10 +69,16 @@ struct ActiveDownloadRow: View {
             Text(title)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
-            Text(artist.isEmpty ? "Preparing download…" : artist)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            Group {
+                if isVideo {
+                    Text("Video")
+                } else {
+                    Text(artist.isEmpty ? "Preparing download…" : artist)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
             ProgressView(value: progress)
                 .tint(settings.accentColor)
         }
@@ -79,14 +87,14 @@ struct ActiveDownloadRow: View {
     private var downloadRing: some View {
         ZStack {
             Circle()
-                .fill(Color(.systemBackground))
+                .fill(Color.themed(\.background, else: Color(.systemBackground)))
                 .frame(width: 22, height: 22)
             Circle()
                 .trim(from: 0, to: progress)
                 .stroke(settings.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .frame(width: 18, height: 18)
-            Image(systemName: "arrow.down")
+            Image(systemName: isVideo ? "film" : "arrow.down")
                 .font(.system(size: 8, weight: .bold))
                 .foregroundStyle(settings.accentColor)
         }

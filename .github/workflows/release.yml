@@ -10,23 +10,23 @@ on:
 
 permissions:
   contents: write
+  actions: write # to download Nightly's build, or ask for it again
 
 concurrency:
   group: trop-release
   cancel-in-progress: false
 
-env:
-  FFMPEG_KIT_TAG: v9.0.0
-
 jobs:
   release:
     name: Build and publish release
-    runs-on: macos-26
+    runs-on: ubuntu-latest # GitHub often has no free Mac for runs started by hand, so Nightly builds the app
+    timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6.0.2
         with:
-          # Full history so post-release rebase/push cannot drop earlier bot commits.
+          # Full history and tags: the release notes list commits since the last tag, and the
+          # post-release rebase/push cannot drop earlier bot commits.
           fetch-depth: 0
 
       - name: Calculate release version
@@ -106,65 +106,125 @@ jobs:
             exit 1
           fi
 
-      - name: Set up Xcode
-        uses: maxim-lobanov/setup-xcode@v1.7.0
-        with:
-          xcode-version: latest-stable
-
-      - name: Cache ffmpeg-kit XCFrameworks
-        uses: actions/cache@v4
-        with:
-          path: build/ffmpeg-kit-xcframeworks
-          key: ffmpeg-kit-${{ env.FFMPEG_KIT_TAG }}-arm64+sim-openssl-${{ runner.os }}
-
-      - name: Cache DerivedData
-        uses: actions/cache@v4
-        with:
-          path: build/DerivedDataApp
-          key: trop-dd-${{ runner.os }}-${{ hashFiles('Trop.xcodeproj/**', '**/Package.resolved', 'Trop/**/*.swift') }}
-          restore-keys: |
-            trop-dd-${{ runner.os }}-
-
-      - name: Make build script executable
-        run: chmod +x ./build_ipa.sh
-
-      - name: Fetch Discord Social SDK
-        uses: ./.github/actions/fetch-discord-sdk
-        with:
-          url: ${{ secrets.DISCORD_SOCIAL_SDK_URL }}
-          cache-version: "1"
-
-      - name: Build release IPA
-        run: ./build_ipa.sh
-        env:
-          FFMPEG_KIT_TAG: ${{ env.FFMPEG_KIT_TAG }}
-          CURRENT_PROJECT_VERSION: ${{ github.run_number }}
-          MARKETING_VERSION: ${{ steps.version.outputs.version }}
-
-      - name: Generate release notes from changes
+      - name: Find Nightly's build of this code
+        id: nightly
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
-          PREVIOUS_VERSION: ${{ steps.version.outputs.latest_version }}
-          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh api --method POST "repos/${REPOSITORY}/releases/generate-notes" \
-            -f tag_name="v${VERSION}" \
-            -f target_commitish=main \
-            -f previous_tag_name="v${PREVIOUS_VERSION}" > release-notes-response.json
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
+          retries=0
+          for (( minute = 0; minute < 90; minute++ )); do
+            state=missing
+            runs="$(gh run list --workflow nightly.yml --branch main --limit 30 \
+              --json databaseId,headSha,event,status,conclusion \
+              --jq '.[] | select(.event != "pull_request") | "\(.databaseId) \(.headSha) \(.status) \(.conclusion)"')"
+            while read -r run sha status conclusion; do
+              git cat-file -e "${sha}^{commit}" 2>/dev/null || continue
+              # Neither of these two files ends up in the app
+              git diff --quiet "$sha" HEAD -- . ':!.github/workflows/release.yml' ':!altstore.json' || continue
+              if [[ "$conclusion" == "success" ]]; then
+                echo "Using Nightly run ${run}, built from ${sha}"
+                echo "run=${run}" >> "$GITHUB_OUTPUT"
+                exit 0
+              elif [[ "$status" != "completed" ]]; then
+                state=building
+              elif [[ "$state" == "missing" && "$conclusion" == "failure" ]]; then
+                state=failed
+                failed="$run"
+              fi
+            done <<< "$runs"
 
-          response = json.loads(Path("release-notes-response.json").read_text())
-          body = response["body"].strip()
-          if not body:
-              raise SystemExit("GitHub generated empty release notes; refusing to publish.")
-          Path("release-notes.md").write_text(
-              f"{body}\n\n[Discord](https://discord.gg/QrMwZAfU97)\n"
-          )
+            case "$state" in
+              building)
+                echo "Nightly is still building this code"
+                ;;
+              failed)
+                # A run that never got a Mac has no steps
+                steps="$(gh run view "$failed" --json jobs --jq '[.jobs[].steps | length] | add // 0')"
+                if (( steps > 0 )); then
+                  echo "::error::Nightly couldn't build this code. See Nightly run ${failed}."
+                  exit 1
+                elif (( retries == 4 )); then
+                  echo "::error::GitHub had no free Mac for Nightly five times in a row. Release again later."
+                  exit 1
+                fi
+                retries=$(( retries + 1 ))
+                echo "GitHub had no free Mac for Nightly, asking again (${retries} of 4)"
+                gh run rerun "$failed" || echo "GitHub refused, trying again in a minute"
+                ;;
+              missing)
+                if (( minute == 3 )); then
+                  echo "::error::Nightly hasn't built this code. Re-run its latest run on main, then release again."
+                  exit 1
+                fi
+                echo "Waiting for Nightly to start"
+                ;;
+            esac
+            sleep 60
+          done
+          echo "::error::Nightly didn't finish within 90 minutes. Release again once it has."
+          exit 1
+
+      - name: Download Nightly's IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.nightly.outputs.run }}
+        run: gh run download "$RUN" --name Trop-iOS --dir build/nightly
+
+      - name: Set the version in the IPA
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import plistlib
+          import zipfile
+
+          plist = "Payload/Trop.app/Info.plist"
+          with zipfile.ZipFile("build/nightly/Trop.ipa") as nightly, \
+               zipfile.ZipFile("build/Trop.ipa", "w", zipfile.ZIP_DEFLATED) as release:
+              nightly.getinfo(plist)  # Fails if the app isn't where it should be
+              for item in nightly.infolist():
+                  data = nightly.read(item)
+                  if item.filename == plist:
+                      info = plistlib.loads(data)
+                      before = info["CFBundleShortVersionString"], info["CFBundleVersion"]
+                      info["CFBundleShortVersionString"] = os.environ["VERSION"]
+                      info["CFBundleVersion"] = os.environ["BUILD_NUMBER"]
+                      data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY)
+                      print(f"{before} -> {(os.environ['VERSION'], os.environ['BUILD_NUMBER'])}")
+                  release.writestr(item, data)
           PY
+
+      - name: Write the release notes
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PREVIOUS_TAG: v${{ steps.version.outputs.latest_version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if ! git rev-parse -q --verify "refs/tags/${PREVIOUS_TAG}" >/dev/null; then
+            echo "The last release's tag, ${PREVIOUS_TAG}, isn't in the checkout." >&2
+            exit 1
+          fi
+          # Every commit since the last release, leaving out the bot's [skip ci] release commits
+          CHANGES="$(git log --no-merges --invert-grep --grep='\[skip ci\]' \
+            --pretty='- %s (%h)' "${PREVIOUS_TAG}..HEAD")"
+          if [[ -z "$CHANGES" ]]; then
+            echo "Nothing has changed since ${PREVIOUS_TAG}; refusing to publish." >&2
+            exit 1
+          fi
+          {
+            echo "## Changes"
+            echo
+            echo "$CHANGES"
+            echo
+            echo "**Full changelog**: ${REPO_URL}/compare/${PREVIOUS_TAG}...v${VERSION}"
+            echo
+            echo "[Discord](https://discord.gg/QrMwZAfU97)"
+          } > release-notes.md
+          cat release-notes.md
 
       - name: Publish GitHub release
         env:
@@ -172,7 +232,9 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          # Tag the commit that was built, so the notes and the IPA match it even if main moved meanwhile
           gh release create "v${VERSION}" build/Trop.ipa \
+            --target "${GITHUB_SHA}" \
             --title "v${VERSION}" \
             --notes-file release-notes.md
 
@@ -203,7 +265,7 @@ jobs:
           fi
 
           IPA_PATH="build/Trop.ipa"
-          export SIZE="$(stat -f%z "$IPA_PATH")"
+          export SIZE="$(stat -c%s "$IPA_PATH")"
           export DATE="$(gh api "repos/${REPOSITORY}/releases/tags/v${VERSION}" --jq '.published_at')"
           export DOWNLOAD_URL="https://github.com/${REPOSITORY}/releases/download/v${VERSION}/Trop.ipa"
           export RELEASE_NOTES="$(cat release-notes.md)"

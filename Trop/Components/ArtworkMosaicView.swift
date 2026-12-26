@@ -16,7 +16,7 @@ struct ArtworkMosaicView: View {
     var body: some View {
         let columns = Array(repeating: GridItem(.flexible(), spacing: 3), count: 2)
         return LazyVGrid(columns: columns, spacing: 3) {
-            ForEach(Array(urls.prefix(4).enumerated()), id: \.offset) { _, url in
+            ForEach(Array(Self.tiles(urls).enumerated()), id: \.offset) { _, url in
                 AsyncImageView(url: url)
                     .aspectRatio(1, contentMode: .fill)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -29,5 +29,11 @@ struct ArtworkMosaicView: View {
                 .strokeBorder(.white.opacity(0.12), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
+    }
+
+    /// Like YouTube Music: two or three covers repeat the first two crosswise (A B / B A) so the grid has no gap
+    static func tiles(_ urls: [String]) -> [String] {
+        guard (2 ..< 4).contains(urls.count) else { return Array(urls.prefix(4)) }
+        return [urls[0], urls[1], urls[1], urls[0]]
     }
 }

@@ -29,6 +29,7 @@ struct PlayerMenuSheet: View {
     @State private var showArtistPicker = false
     @State private var showRadioOptions = false
     @State private var showSleepTimer = false
+    @State private var showSpeedPitch = false
     @State private var showShareDialog = false
     @State private var showComments = false
     @State private var isResolvingArtist = false
@@ -52,6 +53,10 @@ struct PlayerMenuSheet: View {
                     pinRow
                     MenuDivider()
                     downloadRow
+                    if UploadLibrary.shared.canDelete(song) {
+                        MenuDivider()
+                        DeleteUploadRow(song: song) { dismiss() }
+                    }
                 }
                 MenuCard {
                     MenuRow(
@@ -80,6 +85,21 @@ struct PlayerMenuSheet: View {
                         subtitle: "Style, size & explicit filter"
                     ) { showRadioOptions = true }
                     MenuDivider()
+                    // Episodes keep their own speed button in the player
+                    if !NowPlaying.shared.isPodcastEpisode {
+                        let isCasting = CastController.shared.isCasting
+                        MenuRow(
+                            icon: "gauge.with.dots.needle.67percent",
+                            title: "Speed & Pitch",
+                            subtitle: isCasting ? "Not available while casting" : SpeedPitchSheet.status(
+                                speed: settings.songPlaybackSpeed,
+                                pitch: settings.songPitch,
+                                linked: settings.songSpeedPitchLinked
+                            )
+                        ) { showSpeedPitch = true }
+                        .disabled(isCasting)
+                        MenuDivider()
+                    }
                     MenuRow(
                         icon: "moon.zzz",
                         title: "Sleep Timer",
@@ -122,6 +142,9 @@ struct PlayerMenuSheet: View {
         }
         .sheet(isPresented: $showSleepTimer) {
             SleepTimerSheet()
+        }
+        .sheet(isPresented: $showSpeedPitch) {
+            SpeedPitchSheet()
         }
         .sheet(isPresented: $showComments) {
             CommentsSheet(
@@ -226,7 +249,7 @@ struct PlayerMenuSheet: View {
                     .disabled(true)
             case .notStarted, .failed:
                 MenuRow(icon: "arrow.down.circle", title: "Download") {
-                    Task { await downloadManager.download(song: song) }
+                    Task { await downloadManager.download(song: song, first: true) }
                 }
             }
         }
@@ -342,6 +365,8 @@ struct SongDetailsView: View {
 
     @State private var stream: PlaybackResult?
     @State private var formatEntity: FormatEntity?
+    /// The live stream's size, asked of YouTube since the stream result doesn't carry it
+    @State private var streamSize: Int64?
     @State private var viewCountText: String?
     @State private var resolvedDuration: Int = 0
 
@@ -387,6 +412,9 @@ struct SongDetailsView: View {
                 row("Audio quality", s.audioQuality.replacingOccurrences(of: "AUDIO_QUALITY_", with: ""))
                 if let loudness = s.loudnessDb {
                     row("Loudness", String(format: "%.1f dB", loudness))
+                }
+                if let size = streamSize {
+                    row("Size", ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                 }
                 row("Expires in", "\(s.expiresInSeconds)s")
             } else if let f = formatEntity {
@@ -448,6 +476,9 @@ struct SongDetailsView: View {
         }
         stream = await StreamCache.shared.get(videoId: song.videoId)
         formatEntity = try? await DatabaseService.shared.fetchOne(FormatEntity.self, key: song.videoId)
+        if let url = stream.flatMap({ URL(string: $0.streamUrl) }) {
+            streamSize = await InnerTubeClient.tropShared.mediaContentLength(of: url)
+        }
         if let response: PlayerResponse = try? await InnerTubeClient.tropShared.playerResponse(videoId: song.videoId),
            let raw = response.videoDetails?.viewCount,
            let count = Int(raw) {

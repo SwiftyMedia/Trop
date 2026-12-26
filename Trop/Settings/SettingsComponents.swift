@@ -66,18 +66,22 @@ struct SettingsPickerRow<T: SettingsOption>: View {
     }
 
     var body: some View {
-        Picker(selection: $selection) {
-            ForEach(Array(T.allCases)) { option in
-                Text(LocalizedStringKey(option.displayName)).tag(option)
+        // A menu picker repaints its tint only when rebuilt; the row around it keeps its identity, so the List doesn't fade the row out and in
+        HStack {
+            Picker(selection: $selection) {
+                ForEach(Array(T.allCases)) { option in
+                    Text(LocalizedStringKey(option.displayName)).tag(option)
+                }
+            } label: {
+                if let icon {
+                    Label(LocalizedStringKey(title), systemImage: icon)
+                } else {
+                    Text(LocalizedStringKey(title))
+                }
             }
-        } label: {
-            if let icon {
-                Label(LocalizedStringKey(title), systemImage: icon)
-            } else {
-                Text(LocalizedStringKey(title))
-            }
+            .id(settings.accentIdentity)
+            .transition(.identity)
         }
-        .id(settings.accentName)
         .tint(settings.accentColor)
     }
 }

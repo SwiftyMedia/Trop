@@ -5,362 +5,271 @@
 //  Created by 686udjie on 31/08/2026.
 //
 
-import Foundation
-import Combine
-import UIKit
+import AuthenticationServices
+import SwiftUI
+import SwiftyTube
 
-struct DiscordUser: Equatable {
+struct DiscordUser: Decodable {
     let id: String
     let username: String
-    let name: String
+    let globalName: String?
     let avatar: String?
+
+    var name: String { globalName?.nilIfEmpty ?? username }
+    var avatarURL: URL? { avatar.flatMap { URL(string: "https://cdn.discordapp.com/avatars/\(id)/\($0).png") } }
 }
 
-extension DiscordRpcManager: DiscordSocialBridgeDelegate {
-    func discordSocialAuthorizationSucceeded(
-        withAccessToken accessToken: String,
-        refreshToken: String,
-        expiresIn: Int,
-        scope: String
-    ) {
-        log("Social SDK authorization succeeded scope=\(scope) expiresIn=\(expiresIn)s hasRefresh=\(!refreshToken.isEmpty)")
-        self.accessToken = accessToken
-        accessTokenSubject.value = accessToken
-        _authorized = true
-        statusSubject.value = .authorizing
-        DiscordTokenStore.shared.storeFull(
-            accessToken: accessToken,
-            refreshToken: refreshToken,
-            expiresInSec: Int64(expiresIn)
-        )
-    }
-
-    func discordSocialAuthorizationFailed(_ message: String) {
-        log("Social SDK authorization failed: \(message)")
-        lastErrorSubject.value = "discord_error_invalid_scope"
-        statusSubject.value = .disconnected
-        _authorized = false
-        _ready = false
-        finishAuthorization(false)
-    }
-
-    func discordSocialStatusChanged(_ status: Int) {
-        log("Social SDK status=\(status)")
-        if status == 3 {
-            _ready = true
-            _authorized = true
-            statusSubject.value = .connected
-            lastErrorSubject.value = nil
-            finishAuthorization(true)
-            if let token = accessToken {
-                Task.detached { [weak self] in
-                    guard let self else { return }
-                    let user = await self.fetchCurrentUserAsync2(token: token)
-                    await MainActor.run { self.currentUserSubject.value = user }
-                }
-            }
-        } else if status == 0 {
-            _ready = false
-            statusSubject.value = .disconnected
-        }
-    }
-}
-
-final class DiscordRpcManager: NSObject, @unchecked Sendable {
+/// Owns the Discord login and what the account shows as playing
+@MainActor
+@Observable
+final class DiscordRpcManager {
     static let shared = DiscordRpcManager()
 
-    enum Status: String { case disconnected, authorizing, connected }
-
-    // MARK: - Published state (mirrors StateFlow)
-    private let statusSubject = CurrentValueSubject<Status, Never>(.disconnected)
-    var connectionStatus: AnyPublisher<Status, Never> { statusSubject.eraseToAnyPublisher() }
-    var connectionStatusValue: Status { statusSubject.value }
-
-    private let lastErrorSubject = CurrentValueSubject<String?, Never>(nil)
-    var lastError: AnyPublisher<String?, Never> { lastErrorSubject.eraseToAnyPublisher() }
-    var lastErrorValue: String? { lastErrorSubject.value }
-
-    private let currentUserSubject = CurrentValueSubject<DiscordUser?, Never>(nil)
-    var currentUser: AnyPublisher<DiscordUser?, Never> { currentUserSubject.eraseToAnyPublisher() }
-    var currentUserValue: DiscordUser? { currentUserSubject.value }
-
-    private let accessTokenSubject = CurrentValueSubject<String?, Never>(nil)
-
-    private let settingsChangedSubject = CurrentValueSubject<Int, Never>(0)
-    var settingsChanged: AnyPublisher<Int, Never> { settingsChangedSubject.eraseToAnyPublisher() }
-
-    func notifySettingsChanged() {
-        settingsChangedSubject.value += 1
-        currentSongId = nil
-        currentIsPlaying = false
+    enum Problem: LocalizedStringKey {
+        case loginFailed = "Couldn't log in to Discord. Please try again."
+        case loginExpired = "Your Discord login expired. Please log in again."
+        case refused = "Discord isn't accepting Trop's connection, so your songs won't show there for now."
     }
 
-    // MARK: - Internal state
-    private var initialized = false
-    private var _ready = false
-    private var _authorized = false
-    private var accessToken: String?
-    private var authorizeInProgress = false
-    private var lastActivitySentAtMs: Int64 = 0
-    private var lastActivity: ActivityPayload?
-    private var currentSongId: String?
-    private var currentIsPlaying: Bool = false
+    private(set) var problem: Problem?
+    private(set) var user: DiscordUser?
+    private(set) var isLoggingIn = false
+    var isLoggedIn: Bool { login != nil }
 
-    private let auth = DiscordAuth()
-    private let appId = DiscordDefaults.appId
-    private let socialSDK = DiscordSocialBridge.shared()
+    private var login = DiscordLogin.load() { didSet { DiscordLogin.save(login) } }
+    private let gateway = DiscordGateway()
+    /// Connected, or trying to be
+    private var isOnline = false
+    private var shown: DiscordPresence.Activity?
+    private var sendTimes: [Date] = []
+    private var artworkPaths: [String: String] = [:]
+    /// The account's own status, as Discord last reported it
+    private var accountStatus: String?
+    /// Set while the last try to change it failed
+    private var statusRetryAfter: Date?
+    private var retryAfter = Date.distantPast
+    private var lastRenewal = Date.distantPast
+    private var renewal: Task<String, Error>?
 
-    override private init() {
-        super.init()
-        socialSDK.delegate = self
-    }
-
-    private func log(_ msg: String) {
-        Log.discord.info(msg)
-    }
-
-    // MARK: - Init
-
-    func initializeIfNeeded() {
-        guard !initialized else { return }
-        initialized = true
-        statusSubject.value = .disconnected
+    private init() {
         Task {
-            if let saved = DiscordTokenStore.shared.retrieve(), !saved.isEmpty {
-                reconnectWithToken(saved)
-            }
+            for await event in gateway.events { await handle(event) }
         }
     }
 
-    // MARK: - Auth
+    // MARK: - Connection
 
-    @MainActor
-    func authorize(presentingAnchor: UIWindow? = nil, onComplete: @escaping (Bool) -> Void) {
-        if authorizeInProgress { onComplete(false); return }
-        if _ready && _authorized { onComplete(true); return }
-        if _authorized, let token = accessToken, !token.isEmpty {
-            reconnectWithToken(token); onComplete(true); return
-        }
-        authorizeInProgress = true
-        statusSubject.value = .authorizing
-        lastErrorSubject.value = nil
-        authorizationCompletion = onComplete
-
-        Log.discord.info("Starting Discord Social SDK authorization")
-        socialSDK.authorize()
+    /// Does nothing while already connected or connecting
+    func connect(renewing: Bool = false) async {
+        guard !isOnline, isLoggedIn, .now >= retryAfter else { return }
+        isOnline = true
+        accountStatus = nil
+        let token = await currentToken(renewing: renewing)
+        // Logging out or turning Discord off during a renewal wins
+        guard isOnline, let token else { return await disconnect() }
+        await gateway.connect(token: token)
     }
 
-    private var authorizationCompletion: ((Bool) -> Void)?
-
-    private func finishAuthorization(_ success: Bool) {
-        authorizeInProgress = false
-        authorizationCompletion?(success)
-        authorizationCompletion = nil
+    /// Clears the song and puts the status back too
+    func disconnect(token: String? = nil) async {
+        guard isOnline else { return }
+        isOnline = false
+        shown = nil
+        await gateway.disconnect()
+        await setStatus(to: nil, token: token ?? login?.accessToken)
     }
 
-    func fetchCurrentUserAsync2(token: String) async -> DiscordUser? {
-        guard let url = URL(string: "https://discord.com/api/v10/users/@me") else { return nil }
-        var req = URLRequest(url: url)
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.timeoutInterval = 10
-        guard let (data, http) = try? await HttpClient.data(for: req),
-              (200...299).contains(http.statusCode),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let id = json["id"] as? String,
-              let username = json["username"] as? String else { return nil }
-        let gName = json["global_name"] as? String
-        let name = (gName?.isEmpty == false) ? (gName ?? username) : username
-        let hash = json["avatar"] as? String
-        let avatar: String?
-        if let hash, !hash.isEmpty, hash != "null" {
-            avatar = "https://cdn.discordapp.com/avatars/\(id)/\(hash).png"
-        } else { avatar = nil }
-        return DiscordUser(id: id, username: username, name: name, avatar: avatar)
-    }
-
-    // MARK: - fetchCurrentUser
-
-    func fetchCurrentUser(token: String) -> DiscordUser? {
-        guard let url = URL(string: "https://discord.com/api/v10/users/@me") else { return nil }
-        var req = URLRequest(url: url)
-        req.httpMethod = "GET"
-        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.timeoutInterval = 10
-        var result: DiscordUser?
-        let sem = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: req) { data, response, _ in
-            defer { sem.signal() }
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                  let data = data,
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let id = json["id"] as? String,
-                  let username = json["username"] as? String else { return }
-            let gName = json["global_name"] as? String
-            let name = (gName?.isEmpty == false) ? (gName ?? username) : username
-            let avatarHash = json["avatar"] as? String
-            let avatar: String?
-            if let hash = avatarHash, !hash.isEmpty, hash != "null" {
-                avatar = "https://cdn.discordapp.com/avatars/\(id)/\(hash).png"
-            } else { avatar = nil }
-            result = DiscordUser(id: id, username: username, name: name, avatar: avatar)
-        }.resume()
-        sem.wait()
-        return result
-    }
-
-    // MARK: - setActivity / clear
-
-    func setActivity(activity: DiscordActivity, songId: String?, isPlaying: Bool = true, status: PresenceStatus = .online) {
-        guard _ready else { log("setActivity skipping not ready songId=\(songId ?? "-") status=\(status.rawValue)"); return }
-        let largeChanged = activity.largeImage != nil
-            && activity.largeImage != lastActivity?.largeImage
-        let smallChanged = activity.smallImage != nil
-            && activity.smallImage != lastActivity?.smallImage
-        let stateChanged = songId != currentSongId
-            || isPlaying != currentIsPlaying || largeChanged || smallChanged
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        if !stateChanged, lastActivitySentAtMs > 0, (now - lastActivitySentAtMs) < 2000 { log("setActivity debounced"); return }
-        lastActivitySentAtMs = now
-        currentSongId = songId; currentIsPlaying = isPlaying
-
-        let buttons: [(String, String)] = {
-            var arr: [(String, String)] = []
-            if let l = activity.button1Label, !l.isEmpty, let u = activity.button1Url, !u.isEmpty { arr.append((l, u)) }
-            if let l = activity.button2Label, !l.isEmpty, let u = activity.button2Url, !u.isEmpty { arr.append((l, u)) }
-            return arr
-        }()
-
-        let payloadNoImages = DiscordPresence.buildActivity(
-            name: activity.name ?? "",
-            type: ActivityType(rawValue: activity.activityType) ?? .listening,
-            details: activity.details,
-            state: activity.state,
-            largeImage: activity.largeImage, largeText: activity.largeText,
-            smallImage: activity.smallImage, smallText: activity.smallText,
-            startMs: activity.startTimestamp > 0 ? activity.startTimestamp : nil,
-            endMs: activity.endTimestamp,
-            buttons: buttons
-        )
-        lastActivity = payloadNoImages
-        log(
-            "Sending activity songId=\(songId ?? "-") playing=\(isPlaying) "
-                + "type=\(payloadNoImages.type) hasLarge=\(activity.largeImage != nil) "
-                + "hasSmall=\(activity.smallImage != nil) buttons=\(buttons.count)"
-        )
-        socialSDK.updateActivity(
-                withName: payloadNoImages.name,
-                activityType: activity.activityType,
-                details: payloadNoImages.details,
-                state: payloadNoImages.state,
-                startTimeMs: payloadNoImages.startMs ?? 0,
-                endTimeMs: payloadNoImages.endMs ?? 0,
-                largeImage: activity.largeImage,
-                largeText: activity.largeText,
-                smallImage: activity.smallImage,
-                smallText: activity.smallText,
-                buttons: buttons.map { ["label": $0.0, "url": $0.1] }
-        )
-
-    }
-
-    func clear() {
-        guard _ready else { return }
-        if lastActivity == nil, currentSongId == nil { return }
-        lastActivity = nil; currentSongId = nil; currentIsPlaying = false
-        socialSDK.clearActivity()
-    }
-
-    // MARK: - reconnect
-
-    func reconnectWithToken(_ token: String) {
-        guard initialized else { return }
-        Task {
-            // mutex via NSLock quick
-            self.accessToken = token
-            self.accessTokenSubject.value = token
-            DiscordTokenStore.shared.storeAccessToken(token)
-            self.statusSubject.value = .authorizing
-            // proactive refresh
-            let refreshToken = DiscordTokenStore.shared.getRefreshToken()
-            let expiresAt = DiscordTokenStore.shared.getExpiresAt()
-            let nowSec = Int64(Date().timeIntervalSince1970)
-            let needsRefresh = refreshToken != nil && !refreshToken!.isEmpty && expiresAt > 0 && (expiresAt - nowSec) < 3600
-            if needsRefresh, let rt = refreshToken {
-                do {
-                    let refreshed = try await self.auth.refresh(refreshToken: rt)
-                    self.accessToken = refreshed.accessToken
-                    self.accessTokenSubject.value = refreshed.accessToken
-                    DiscordTokenStore.shared.storeFull(
-                        accessToken: refreshed.accessToken,
-                        refreshToken: refreshed.refreshToken,
-                        expiresInSec: refreshed.expiresInSec)
-                } catch DiscordAuthError.invalidGrant {
-                    self.lastErrorSubject.value = "discord_error_token_refresh_failed"
-                    self.logout(); return
-                } catch {
-                    self.log("refresh failed, continuing with old token: \(error)")
-                }
-            }
-            self.socialSDK.connect(withAccessToken: self.accessToken ?? token)
+    private func handle(_ event: DiscordGateway.Event) async {
+        // Anything still arriving after a disconnect is old news
+        guard isOnline else { return }
+        switch event {
+        case .ready:
+            problem = nil
+            Task { await loadUser() }
+        case .status(let status):
+            accountStatus = status
+            statusRetryAfter = nil
+            let settings = DiscordSettings()
+            // Changed in Discord itself, so that one stays
+            if status != settings.statusSet, status != settings.statusBefore { settings.statusBefore = "" }
+        case .tokenRejected(let token):
+            let user: DiscordUser? = await call("users/@me", token: token)
+            // Turned off, or already connected again with another login
+            guard await !gateway.isRunning, isOnline else { return }
+            let isCurrent = login?.accessToken == token
+            // The login works elsewhere or is brand new, so it's Trop's connection Discord won't take
+            if isCurrent, user != nil || lastRenewal > .now - 60 { return await stopAfterRefusal() }
+            isOnline = false
+            await connect(renewing: isCurrent)
+        case .refused:
+            await stopAfterRefusal()
         }
     }
 
-    private func refreshAndReconnect() async {
-        guard let rt = DiscordTokenStore.shared.getRefreshToken(), !rt.isEmpty else {
-            lastErrorSubject.value = "discord_error_token_refresh_failed"; logout(); return
-        }
+    /// Tries again on the next launch or login
+    private func stopAfterRefusal() async {
+        Log.discord.error("Discord refused the connection")
+        retryAfter = .distantFuture
+        problem = .refused
+        await disconnect()
+    }
+
+    // MARK: - Login
+
+    func logIn(with browser: WebAuthenticationSession) async {
+        isLoggingIn = true
+        defer { isLoggingIn = false }
+        problem = nil
         do {
-            let refreshed = try await auth.refresh(refreshToken: rt)
-            DiscordTokenStore.shared.storeFull(
-                accessToken: refreshed.accessToken,
-                refreshToken: refreshed.refreshToken,
-                expiresInSec: refreshed.expiresInSec)
-            reconnectWithToken(refreshed.accessToken)
-        } catch DiscordAuthError.invalidGrant {
-            lastErrorSubject.value = "discord_error_token_refresh_failed"; logout()
+            let new = try await DiscordAuth.logIn(with: browser)
+            await logOut()
+            login = new
+            await loadUser()
+        } catch ASWebAuthenticationSessionError.canceledLogin {
+            Log.discord.info("Login cancelled")
         } catch {
-            lastErrorSubject.value = "discord_error_token_refresh_failed"
+            Log.discord.error("Login failed: \(error)")
+            problem = .loginFailed
         }
     }
 
-    // MARK: - disconnect / logout
-
-    func disconnect() {
-        socialSDK.disconnect()
-        statusSubject.value = .disconnected; _ready = false; _authorized = false
-        currentSongId = nil; currentIsPlaying = false
+    func logOut(because problem: Problem? = nil) async {
+        let token = login?.accessToken
+        login = nil
+        user = nil
+        self.problem = problem
+        retryAfter = .distantPast
+        await disconnect(token: token)
+        // The next login may be another account, but after an expired one the status still has to go back
+        if token != nil, problem == nil { DiscordSettings().statusSet = "" }
     }
 
-    func destroy() {
-        socialSDK.disconnect()
-        _ready = false; _authorized = false; initialized = false
-        statusSubject.value = .disconnected
-        lastActivity = nil; currentSongId = nil; currentIsPlaying = false
+    /// Renews the login when it has less than a day left, or when Discord rejected it
+    private func currentToken(renewing: Bool = false) async -> String? {
+        guard let login else { return nil }
+        let secondsLeft = login.expiresAt == 0 ? .infinity : Double(login.expiresAt) - Date.now.timeIntervalSince1970
+        guard renewing || secondsLeft < 86_400 else { return login.accessToken }
+        // Refresh tokens work once, so overlapping calls share one request
+        let task = renewal ?? Task {
+            defer { renewal = nil }
+            let new = try await DiscordAuth.renew(login)
+            // Logged out while waiting
+            guard self.login == login else { throw CancellationError() }
+            self.login = new
+            lastRenewal = .now
+            return new.accessToken
+        }
+        renewal = task
+        do {
+            return try await task.value
+        } catch {
+            Log.discord.info("Renewal failed: \(error)")
+            // Logged out while waiting
+            guard self.login == login else { return nil }
+            if !renewing, secondsLeft > 0 { return login.accessToken }
+            if case DiscordAuth.Failure.invalidGrant = error {
+                await logOut(because: .loginExpired)
+            } else {
+                retryAfter = .now + 30
+            }
+            return nil
+        }
     }
 
-    func logout() {
-        disconnect()
-        accessToken = nil; accessTokenSubject.value = nil
-        currentUserSubject.value = nil
-        DiscordTokenStore.shared.clear()
-        lastErrorSubject.value = nil
-        lastActivity = nil
+    // MARK: - Requests
+
+    func loadUser() async {
+        guard user == nil, let token = await currentToken(),
+              let user: DiscordUser = await call("users/@me", token: token), login?.accessToken == token else { return }
+        self.user = user
     }
 
-    // MARK: - Helpers
-
-    func isReady() -> Bool { _ready }
-    func getAccessToken() -> String? { accessToken }
-    func shouldRefreshActivityTiming() -> Bool {
-        let now = Int64(Date().timeIntervalSince1970 * 1000)
-        return lastActivitySentAtMs == 0 || now - lastActivitySentAtMs >= 5_000
-    }
-    func isShowingSong(songId: String, isPlaying: Bool) -> Bool {
-        if currentSongId != songId || currentIsPlaying != isPlaying { return false }
-        if lastActivity == nil { return false }
-        return true
+    /// Discord only shows images it hosts, so covers go through its image proxy first
+    private func artworkPath(for image: String, token: String) async -> String? {
+        struct Asset: Decodable { let externalAssetPath: String }
+        if let known = artworkPaths[image] { return known }
+        let path = "applications/\(DiscordAuth.appId)/external-assets"
+        guard image.hasPrefix("http"), let assets: [Asset] = await call(path, token: token, method: "POST", body: ["urls": [image]]),
+              let asset = assets.first else { return nil }
+        artworkPaths[image] = "mp:\(asset.externalAssetPath)"
+        return artworkPaths[image]
     }
 
+    /// Nil when Discord says no or can't be reached
+    private func call<Answer: Decodable>(
+        _ path: String, token: String, method: String = "GET", body: (any Encodable)? = nil
+    ) async -> Answer? {
+        guard let url = URL(string: "https://discord.com/api/v10/\(path)") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.httpMethod = method
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONEncoder().encode(body)
+        }
+        guard let (data, response) = try? await HttpClient.data(for: request) else { return nil }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let answer = try? decoder.decode(Answer.self, from: data)
+        if answer == nil { Log.discord.info("No answer from \(path) status=\(response.statusCode)") }
+        return answer
+    }
+
+    // MARK: - Activity
+
+    /// Sends the activity when it differs from the one already shown
+    func show(_ activity: DiscordPresence.Activity, status: String?) async {
+        guard isOnline, let token = login?.accessToken else { return }
+        await setStatus(to: status, token: token)
+        guard isOnline, shown?.isSamePlayback(as: activity) != true else { return }
+        // Skipped updates go out on the next check, a second later
+        sendTimes.removeAll { $0 < .now - 20 }
+        guard sendTimes.count < 5 else { return }
+        sendTimes.append(.now)
+
+        shown = activity
+        var sent = activity
+        if let image = activity.assets?.largeImage, let path = await artworkPath(for: image, token: token) {
+            sent.assets?.largeImage = path
+        } else {
+            sent.assets = nil
+        }
+        // The song may have changed or stopped during the artwork lookup
+        guard shown == activity else { return }
+        await gateway.update(sent)
+    }
+
+    /// Clears the song but stays connected
+    func hide() async {
+        // Still set when iOS closed Trop during a song, and only a connection can tell if it still applies
+        if !DiscordSettings().statusSet.isEmpty { await connect() }
+        if shown != nil {
+            shown = nil
+            await gateway.update(nil)
+        }
+        await setStatus(to: nil, token: login?.accessToken)
+    }
+
+    /// Discord's apps all follow the account's status, so that's what changes while a song shows. Nil puts it back
+    private func setStatus(to picked: String?, token: String?) async {
+        struct Account: Decodable { let status: String }
+        let settings = DiscordSettings()
+        guard let token, let accountStatus, picked ?? "" != settings.statusSet || statusRetryAfter != nil,
+              .now >= statusRetryAfter ?? .distantPast else { return }
+        if let picked {
+            // Saved first, so it can still be put back if iOS closes Trop
+            settings.statusBefore = settings.statusBefore.nilIfEmpty ?? accountStatus
+            settings.statusSet = picked
+        }
+        if let status = picked ?? settings.statusBefore.nilIfEmpty {
+            let account: Account? = await call("users/@me/settings", token: token, method: "PATCH", body: ["status": status])
+            guard account?.status == status else {
+                statusRetryAfter = .now + 30
+                return
+            }
+            self.accountStatus = status
+            statusRetryAfter = nil
+        }
+        if picked == nil { settings.statusSet = "" }
+    }
 }

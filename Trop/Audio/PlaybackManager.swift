@@ -38,8 +38,10 @@ actor PlaybackManager {
                 artists: artists,
                 thumbnailUrl: song?.thumbnailUrl
             )
-            await MainActor.run {
-                NowPlaying.shared.updateVideoAvailability(videoId: videoId)
+            let hasVideo = await MainActor.run {
+                let hasVideo = DownloadManager.shared.videoURL(for: videoId) != nil
+                NowPlaying.shared.updateVideoAvailability(videoId: videoId, hasVideo: hasVideo)
+                return hasVideo
             }
             return PlaybackResult(
                 streamUrl: localPath.absoluteString,
@@ -54,7 +56,7 @@ actor PlaybackManager {
                 expiresInSeconds: Int.max,
                 clientName: "local",
                 musicVideoType: nil,
-                hasVideoContent: false,
+                hasVideoContent: hasVideo,
                 muxedStreamUrl: nil,
                 loudnessDb: nil
             )
@@ -64,13 +66,14 @@ actor PlaybackManager {
             let queueSong = await queueSong(for: videoId)
             await PlayerController.shared.play(
                 url: cached.streamUrl,
-                title: cached.title,
-                artist: cached.author,
+                title: queueSong?.title ?? cached.title,
+                artist: queueSong.flatMap(Self.artistLine) ?? cached.author,
                 videoId: videoId,
                 duration: cached.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
                 artists: queueSong?.artists ?? [],
                 loudnessDb: cached.loudnessDb,
-                thumbnailUrl: queueSong?.thumbnailUrl
+                thumbnailUrl: queueSong?.thumbnailUrl,
+                isLive: cached.isLive
             )
             await publishVideoAvailability(result: cached, videoId: videoId, rowType: queueSong?.musicVideoType)
             return cached
@@ -97,7 +100,7 @@ actor PlaybackManager {
     /// Runs the client fallback chain for playback. Only called once per
     /// videoId by `resolveAndPlay`, which owns the in-flight dedup entry.
     private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
-        var request = StreamResolveRequest.playback(videoId: videoId)
+        var request = await streamRequest(videoId: videoId, forDownload: false)
         request.options.audioQuality = SettingsStore.shared.audioQuality
         // Skip the URL check for recently good clients; NowPlaying re-resolves a dead URL
         request.policy.trustRecentlyValidatedClients = true
@@ -123,13 +126,14 @@ actor PlaybackManager {
         }
         await PlayerController.shared.play(
             url: result.streamUrl,
-            title: result.title,
-            artist: result.author,
+            title: queueSong?.title ?? result.title,
+            artist: queueSong.flatMap(Self.artistLine) ?? result.author,
             videoId: videoId,
             duration: result.duration.flatMap { $0 > 0 ? TimeInterval($0) : nil },
             artists: queueSong?.artists ?? [],
             loudnessDb: result.loudnessDb,
-            thumbnailUrl: queueSong?.thumbnailUrl
+            thumbnailUrl: queueSong?.thumbnailUrl,
+            isLive: result.isLive
         )
         // Only lookups are left; a retry after a dead URL must start over, not join this play
         inflightPlays.removeValue(forKey: videoId)
@@ -137,8 +141,24 @@ actor PlaybackManager {
         await LyricsService.shared.refresh(videoId: videoId)
     }
 
+    /// The normal chain, or the signed-in web client alone for the account's uploads
+    private func streamRequest(videoId: String, forDownload: Bool) async -> StreamResolveRequest {
+        var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        let queued = await queueSong(for: videoId)
+        let isUpload = await MainActor.run {
+            UploadLibrary.isUploadedTrack(queued) || UploadLibrary.shared.isUploaded(videoId)
+        }
+        if isUpload { request.chain = ClientFallbackChain.uploads }
+        return request
+    }
+
     private func clearInflight(key: String) {
         inflightResolutions.removeValue(forKey: key)
+    }
+
+    /// The queue song's artists as one line, nil when it has none; YouTube Music's credits beat the stream's channel ("Release - Topic")
+    private static func artistLine(_ song: SongItem) -> String? {
+        song.artists.isEmpty ? nil : song.artists.map(\.name).joined(separator: ", ")
     }
 
     /// Queue song for resolve-time metadata (artists, artwork, video type).
@@ -256,7 +276,7 @@ actor PlaybackManager {
     }
 
     private func resolveFromNetwork(videoId: String, preferredFormat: Format?, forDownload: Bool) async throws -> PlaybackResult {
-        var request = forDownload ? StreamResolveRequest.download(videoId: videoId) : .playback(videoId: videoId)
+        var request = await streamRequest(videoId: videoId, forDownload: forDownload)
         request.policy.trustRecentlyValidatedClients = !forDownload
         request.options.preferredFormat = preferredFormat
         request.options.audioQuality = SettingsStore.shared.audioQuality

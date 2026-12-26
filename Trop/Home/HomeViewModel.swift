@@ -24,15 +24,43 @@ final class HomeViewModel {
         didSet { mergeSections() }
     }
 
+    /// True until the feed arrives or fails; Home shows placeholders in its place
+    private(set) var isFeedLoading = true
+
     private var isHomeDataLoaded = false
     private var isLoadingMore = false
     private var loadGeneration = 0
+    private var shelfGeneration = 0
     private var previousHomePage: HomePage?
     private let cookieStore = CookieStore()
     private let personalization = PersonalizationService.shared
 
-    private var cachedLocalSections: [HomeSection] = []
-    private var cachedPhase2Sections: [HomeSection] = []
+    /// Shelves built from the library or the account; each loads on its own
+    private enum PersonalShelf: CaseIterable {
+        case quickPicks, keepListening, forgottenFavorites, dailyDiscover, playlists, artists
+
+        /// These sit below the feed, so they wait for it
+        var isBelowFeed: Bool { self == .playlists || self == .artists }
+
+        /// The account's feed can bring its own version of these, and the fuller one wins
+        var mayComeFromFeed: Bool { self == .keepListening || self == .forgottenFavorites }
+
+        /// Empty shelf that keeps the place of one that isn't ready
+        var placeholder: HomeSection? {
+            switch self {
+            case .keepListening: .keepListening(items: [])
+            case .forgottenFavorites: .forgottenFavorites(items: [])
+            case .dailyDiscover: .dailyDiscover(items: [])
+            default: nil
+            }
+        }
+    }
+
+    /// No entry means the shelf hasn't loaded yet
+    private var shelves: [PersonalShelf: [HomeSection]] = [:]
+
+    /// The account's latest songs, fetched once per load however often Keep Listening is rebuilt
+    private var accountSongs: Task<[SongItem], Never>?
 
     private let cleanup = HomeViewModelCleanup()
 
@@ -51,7 +79,7 @@ final class HomeViewModel {
                 object: nil,
                 queue: .main
             ) { [weak self] _ in
-                self?.refreshLocalSections()
+                Task { @MainActor [weak self] in await self?.reloadLibraryShelves() }
             },
             NotificationCenter.default.addObserver(
                 forName: .blockListDidChange,
@@ -63,39 +91,11 @@ final class HomeViewModel {
         ]
     }
 
-    private nonisolated func refreshLocalSections() {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let settings = SettingsStore.shared
-            async let qp: HomeSection = settings.showQuickPicks
-                ? await personalization.buildQuickPicks(limit: settings.topListsLength)
-                : .quickPicks(items: [])
-            async let kl: HomeSection = await personalization.buildKeepListening()
-            async let ff: HomeSection = await personalization.buildForgottenFavorites()
-            let (qpResult, klResult, ffResult) = await (qp, kl, ff)
-            var local: [HomeSection] = []
-            if !qpResult.items.isEmpty { local.append(qpResult) }
-            if !klResult.items.isEmpty { local.append(klResult) }
-            if !ffResult.items.isEmpty { local.append(ffResult) }
-            self.cachedLocalSections = local
-            self.mergeSections()
-            await self.personalization.drainEnrichments()
-            let refreshed = await (
-                self.personalization.buildForgottenFavorites(),
-                self.personalization.buildKeepListening()
-            )
-            var merged = local
-            merged.removeAll { section in
-                switch section {
-                case .forgottenFavorites, .keepListening: return true
-                default: return false
-                }
-            }
-            if !refreshed.0.items.isEmpty { merged.append(refreshed.0) }
-            if !refreshed.1.items.isEmpty { merged.append(refreshed.1) }
-            self.cachedLocalSections = merged
-            self.mergeSections()
-        }
+    /// Re-reads the library's shelves once missing song details were filled in
+    private func reloadLibraryShelves() async {
+        await loadShelves([.quickPicks, .keepListening, .forgottenFavorites])
+        await personalization.drainEnrichments()
+        await loadShelves([.keepListening, .forgottenFavorites])
     }
 
     /// Re-reads settings that affect the feed (explicit filter, quick picks).
@@ -114,8 +114,8 @@ final class HomeViewModel {
     func refresh(reshufflingQuickPicks: Bool = false) async {
         guard !isRefreshing else { return }
         isRefreshing = true
-        cachedLocalSections = []
-        cachedPhase2Sections = []
+        // The loading page takes over, as a list that stays doesn't slide back after a pull
+        isLoading = true
         if reshufflingQuickPicks {
             await personalization.reshuffleQuickPicks()
         }
@@ -125,84 +125,91 @@ final class HomeViewModel {
 
     func restoreSession() async {
         let loggedIn = await cookieStore.isLoggedIn()
-        isLoggedIn = loggedIn
+        // Once Home has loaded, only `handleSessionChange` may change this
+        if !isHomeDataLoaded { isLoggedIn = loggedIn }
         guard loggedIn else { return }
         await InnerTubeClient.tropShared.loadState(from: cookieStore)
     }
 
+    /// Signed in with tracking on, Keep Listening follows YouTube Music history instead of local plays
+    private var usesRemoteHistory: Bool {
+        isLoggedIn && SettingsStore.shared.trackPlayHistory
+    }
+
+    /// Reloads the personal shelves after signing in or out; restoring the saved session isn't a change
     func handleSessionChange(loggedIn: Bool) {
+        guard loggedIn != isLoggedIn else { return }
         isLoggedIn = loggedIn
-        if loggedIn {
-            Task {
-                await InnerTubeClient.tropShared.loadState(from: cookieStore)
-                await loadPhase2Sections()
-            }
-        } else {
+        shelfGeneration += 1
+        accountSongs = nil
+        if !loggedIn {
             // Daily Discover is built from local likes, so it outlives the account
-            cachedPhase2Sections.removeAll { section in
-                if case .dailyDiscover = section { return false }
-                return true
-            }
+            shelves[.playlists] = []
+            shelves[.artists] = []
             mergeSections()
+        }
+        Task {
+            if loggedIn {
+                await InnerTubeClient.tropShared.loadState(from: cookieStore)
+            }
+            await loadShelves()
         }
     }
 
     // MARK: - Home Data Loading
 
+    /// Loads the feed and the personal shelves side by side; a refresh shows them together, the first load as they arrive
     private func load() async {
         loadGeneration += 1
+        shelfGeneration += 1
         let generation = loadGeneration
-        isLoading = true
         error = nil
+        accountSongs = nil
+        isFeedLoading = homePage == nil
 
-        async let localTask: Void = storeLocalSections()
-        _ = await localTask
-        guard generation == loadGeneration else { return }
-        await personalization.drainEnrichments()
-
-        async let phase2Work: Void = loadPhase2Sections()
-
+        async let personal: Void = loadShelves()
         await fetchHomePage(generation: generation)
-        guard generation == loadGeneration else {
-            await phase2Work
-            return
-        }
-        await ensureQuickPicksAvailable(generation: generation)
-        guard generation == loadGeneration else {
-            await phase2Work
-            return
-        }
-        await phase2Work
-
         guard generation == loadGeneration else { return }
+        isFeedLoading = false
         mergeSections()
+        if isRefreshing {
+            await personal
+            guard generation == loadGeneration else { return }
+            isLoading = false
+        }
+        await findQuickPicks(generation: generation)
+        await personal
+        guard generation == loadGeneration else { return }
         isLoading = false
     }
 
-    private func ensureQuickPicksAvailable(generation: Int) async {
-        guard SettingsStore.shared.showQuickPicks else { return }
-        var attempts = 0
-        while attempts < 3,
-              generation == loadGeneration,
-              !hasQuickPicksServerSection(),
-              !isLoadingMore,
-              let continuation = homePage?.continuation {
-            attempts += 1
-            isLoadingMore = true
-            do {
-                let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
-                guard let (newSections, next) = HomePageParser.parseContinuationSections(from: json) else {
-                    isLoadingMore = false
-                    break
-                }
-                homePage?.sections.append(contentsOf: newSections)
-                homePage?.continuation = next
-                mergeSections()
-                isLoadingMore = false
-            } catch {
-                isLoadingMore = false
-                break
+    private func fetchHomePage(generation: Int) async {
+        do {
+            let json = try await InnerTubeClient.tropShared.browseNode(browseId: "FEmusic_home")
+            guard generation == loadGeneration else { return }
+            guard let page = YouTubeMusicHomeParser.page(in: json).map(HomePage.init) else {
+                throw InnerTubeError.decodingFailed
             }
+            // The new feed isn't filtered by a chip
+            cleanup.chipTask?.cancel()
+            selectedChip = nil
+            previousHomePage = nil
+            homePage = page
+        } catch {
+            guard generation == loadGeneration, !Task.isCancelled else { return }
+            Log.homeViewModel.error("Home feed failed: \(error)")
+            self.error = error
+        }
+    }
+
+    /// Looks for YouTube Music's own Quick Picks on up to three more pages
+    private func findQuickPicks(generation: Int) async {
+        guard SettingsStore.shared.showQuickPicks else { return }
+        for _ in 0..<3 {
+            guard generation == loadGeneration,
+                  selectedChip == nil,
+                  !hasQuickPicksServerSection(),
+                  await loadNextPage() else { return }
         }
     }
 
@@ -213,56 +220,70 @@ final class HomeViewModel {
         } ?? false
     }
 
-    private func fetchHomePage(generation: Int) async {
+    /// Adds the feed's next page; false when there is none, it failed or one is already loading
+    private func loadNextPage() async -> Bool {
+        guard !isLoadingMore, let continuation = homePage?.continuation else { return false }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
         do {
-            let json = try await InnerTubeClient.tropShared.browse(browseId: "FEmusic_home")
-            guard let page = HomePageParser.parseHomePage(from: json) else {
-                if generation == loadGeneration {
-                    error = InnerTubeError.decodingFailed
-                }
-                return
-            }
-            homePage = page
+            let json = try await InnerTubeClient.tropShared.browseNode(continuation: continuation)
+            // A chip or a refresh may have replaced the feed meanwhile
+            guard homePage?.continuation == continuation,
+                  let next = YouTubeMusicHomeParser.continuation(in: json).map(HomePage.init) else { return false }
+            homePage?.sections.append(contentsOf: next.sections)
+            homePage?.continuation = next.continuation
+            mergeSections()
+            return true
         } catch {
-            if generation == loadGeneration {
-                self.error = error
+            Log.homeViewModel.error("Continuation error: \(error)")
+            return false
+        }
+    }
+
+    /// Loads these personal shelves side by side and shows each as soon as it's ready
+    private func loadShelves(_ kinds: [PersonalShelf] = PersonalShelf.allCases) async {
+        let generation = shelfGeneration
+        await withTaskGroup(of: Void.self) { group in
+            for kind in kinds {
+                group.addTask { await self.loadShelf(kind, generation: generation) }
             }
         }
     }
 
-    private func storeLocalSections() async {
-        let settings = SettingsStore.shared
-        async let qp: HomeSection = settings.showQuickPicks
-            ? personalization.buildQuickPicks(limit: settings.topListsLength)
-            : .quickPicks(items: [])
-        async let kl: HomeSection = personalization.buildKeepListening()
-        async let ff: HomeSection = personalization.buildForgottenFavorites()
-
-        let (qpResult, klResult, ffResult) = await (qp, kl, ff)
-
-        var local: [HomeSection] = []
-        if !qpResult.items.isEmpty { local.append(qpResult) }
-        if !klResult.items.isEmpty { local.append(klResult) }
-        if !ffResult.items.isEmpty { local.append(ffResult) }
-        cachedLocalSections = local
+    private func loadShelf(_ kind: PersonalShelf, generation: Int) async {
+        let sections = await buildShelf(kind)
+        guard generation == shelfGeneration, !Task.isCancelled else { return }
+        shelves[kind] = sections
+        mergeSections()
     }
 
-    /// Daily Discover needs only local likes; the other builders return nothing when signed out
-    private func loadPhase2Sections() async {
-        async let ap: HomeSection = personalization.buildAccountPlaylists()
-        async let dd: HomeSection = personalization.buildDailyDiscover()
-        async let ct: HomeSection = personalization.buildFromTheCommunity()
-        async let sr: [HomeSection] = personalization.buildSimilarRecommendations()
+    /// Daily Discover needs only local likes; playlists and artists are empty when signed out
+    private func buildShelf(_ kind: PersonalShelf) async -> [HomeSection] {
+        let settings = SettingsStore.shared
+        switch kind {
+        case .quickPicks:
+            guard settings.showQuickPicks else { return [] }
+            let picks = await personalization.buildQuickPicks(limit: settings.topListsLength)
+            return picks.items.isEmpty ? [] : [picks]
+        case .keepListening:
+            return [await personalization.buildKeepListening(accountSongs: await recentAccountSongs())]
+        case .forgottenFavorites:
+            return [await personalization.buildForgottenFavorites()]
+        case .dailyDiscover:
+            return [await personalization.buildDailyDiscover()]
+        case .playlists:
+            return [await personalization.buildAccountPlaylists()]
+        case .artists:
+            return await personalization.buildArtistSections()
+        }
+    }
 
-        let (apResult, ddResult, ctResult, srResults) = await (ap, dd, ct, sr)
-        var phase2: [HomeSection] = []
-        if !apResult.items.isEmpty { phase2.append(apResult) }
-        if !ddResult.items.isEmpty { phase2.append(ddResult) }
-        if !ctResult.items.isEmpty { phase2.append(ctResult) }
-        phase2.append(contentsOf: srResults)
-        cachedPhase2Sections = phase2
-
-        mergeSections()
+    /// Nil when Keep Listening should follow local plays
+    private func recentAccountSongs() async -> [SongItem]? {
+        guard usesRemoteHistory else { return nil }
+        let task = accountSongs ?? Task { [personalization] in await personalization.recentAccountSongs(limit: 6) }
+        accountSongs = task
+        return await task.value
     }
 
     func toggleChip(_ chip: HomePage.Chip?) {
@@ -283,12 +304,12 @@ final class HomeViewModel {
         let generation = loadGeneration
         cleanup.chipTask = Task {
             do {
-                let json = try await InnerTubeClient.tropShared.browse(
+                let json = try await InnerTubeClient.tropShared.browseNode(
                     browseId: "FEmusic_home",
                     params: chip?.params
                 )
                 guard !Task.isCancelled, generation == loadGeneration else { return }
-                if let page = HomePageParser.parseHomePage(from: json) {
+                if let page = YouTubeMusicHomeParser.page(in: json).map(HomePage.init) {
                     homePage?.sections = page.sections
                     // The filtered feed carries its own continuation; reusing
                     // the unfiltered one would page wrong sections in below.
@@ -307,32 +328,35 @@ final class HomeViewModel {
     }
 
     func loadMoreIfNeeded(currentIndex: Int, total: Int) {
-        guard total - currentIndex <= 3,
-              let continuation = homePage?.continuation,
-              !isLoadingMore else { return }
-        isLoadingMore = true
-        Task {
-            defer { isLoadingMore = false }
-            do {
-                let json = try await InnerTubeClient.tropShared.browse(continuation: continuation)
-                if let (newSections, newContinuation) = HomePageParser.parseContinuationSections(from: json) {
-                    homePage?.sections.append(contentsOf: newSections)
-                    homePage?.continuation = newContinuation
-                    mergeSections()
-                }
-            } catch {
-                Log.homeViewModel.error("Continuation error: \(error)")
-            }
-        }
+        guard total - currentIndex <= 3 else { return }
+        Task { await loadNextPage() }
     }
 
     // MARK: - Section Management
 
     private func mergeSections() {
         let serverSections = homePage?.sections.enumerated().map { mapServerSection($1, index: $0) } ?? []
-        let all = cachedLocalSections + serverSections + cachedPhase2Sections
-        let merged = orderSections(all)
-        homeSections = merged
+        homeSections = orderSections(personalSections(belowFeed: false) + serverSections + personalSections(belowFeed: true))
+        // The library's shelves take a few ms, so Home opens with all of them
+        let library: [PersonalShelf] = usesRemoteHistory
+            ? [.quickPicks, .forgottenFavorites]
+            : [.quickPicks, .keepListening, .forgottenFavorites]
+        if isLoading, !isRefreshing, library.allSatisfy({ shelves[$0] != nil }), homeSections.contains(where: { !$0.items.isEmpty }) {
+            isLoading = false
+        }
+    }
+
+    private func personalSections(belowFeed: Bool) -> [HomeSection] {
+        guard !belowFeed || !isFeedLoading else { return [] }
+        return PersonalShelf.allCases
+            .filter { $0.isBelowFeed == belowFeed }
+            .flatMap { isWaiting($0) ? [$0.placeholder].compactMap(\.self) : shelves[$0] ?? [] }
+    }
+
+    /// Not loaded yet, or loaded but the feed may still replace it
+    private func isWaiting(_ kind: PersonalShelf) -> Bool {
+        guard let sections = shelves[kind] else { return true }
+        return isFeedLoading && isLoggedIn && kind.mayComeFromFeed && sections.contains { !$0.items.isEmpty }
     }
 
     private func mapServerSection(_ section: HomePage.Section, index: Int) -> HomeSection {
@@ -353,10 +377,11 @@ final class HomeViewModel {
     }
 
     private func orderSections(_ sections: [HomeSection]) -> [HomeSection] {
+        let placeholders = Set(PersonalShelf.allCases.filter(isWaiting).compactMap(\.placeholder?.id))
         let filtered = sections.compactMap { section -> HomeSection? in
             let f = applyFilters(section)
             if case .quickPicks = f { return f }
-            return f.items.isEmpty ? nil : f
+            return f.items.isEmpty == placeholders.contains(f.id) ? f : nil
         }
 
         var byId: [String: HomeSection] = [:]

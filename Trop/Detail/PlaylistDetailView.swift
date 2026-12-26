@@ -25,15 +25,35 @@ final class PlaylistDetailViewModel {
     let autoRoute: AutoPlaylistRoute?
     var autoSongSort: LibrarySongSort = .recentlyAdded
     var autoTopPeriod: TopPeriod = .allTime
+    /// Why the uploads couldn't be fetched, shown while none are stored
+    var uploadsError: String?
 
-    init(playlistId: String) {
+    /// Shown in the top bar until the playlist loads, so it's there as the page slides in
+    let knownTitle: String?
+
+    init(playlistId: String, title: String? = nil) {
         self.playlistId = playlistId
         self.autoRoute = nil
+        self.knownTitle = title
     }
 
     init(autoPlaylistRoute: AutoPlaylistRoute) {
         self.playlistId = ""
         self.autoRoute = autoPlaylistRoute
+        self.knownTitle = autoPlaylistRoute.title
+        if autoPlaylistRoute == .uploaded { autoSongSort = .title }
+    }
+
+    /// Fetches the account's uploads into the song table; the list reloads when they change
+    func refreshUploads() async {
+        do {
+            try await UploadLibrary.shared.refresh()
+            uploadsError = nil
+        } catch MusicUploadError.signInRequired {
+            uploadsError = UploadLibrary.message(for: MusicUploadError.signInRequired)
+        } catch {
+            uploadsError = String(localized: "Couldn't load your uploads.")
+        }
     }
 
     /// Fetches every playlist page from InnerTube and parses the response.
@@ -56,8 +76,8 @@ final class PlaylistDetailViewModel {
 
         do {
             let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
-            let (firstPage, rows) = try await SyncBridge.playlistDetail.fetchPlaylistRows(playlistId: playlistId)
-            let parsed = Self.parsePlaylistDetail(firstPage: firstPage, rows: rows, playlistId: playlistId)
+            let page = try await SyncBridge.playlistDetail.playlistPage(playlistId: playlistId)
+            let parsed = PlaylistDetailInfo(page, playlistId: playlistId)
 
             // Persist songs to the song table so they become searchable in the library
             let pid = playlistId
@@ -146,17 +166,18 @@ final class PlaylistDetailViewModel {
     }
 
     private func loadAutoPlaylist(route: AutoPlaylistRoute) async {
-        isLoading = true
+        // Only the first load shows the spinner; reloads swap rows in place so artwork doesn't blink
+        if playlist == nil { isLoading = true }
         error = nil
         do {
             let entities: [SongEntity]
-            let title: String
+            let title = route.title
             switch route {
             case .likedSongs:
-                title = "Liked Songs"
                 entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
+            case .uploaded:
+                entities = try await DatabaseService.shared.fetchUploadedSongs(sort: autoSongSort)
             case .topSongs(let limit):
-                title = "My Top \(limit)"
                 await SyncBridge.mutations.repairOrphanSongs()
                 if autoTopPeriod == .allTime {
                     entities = try await DatabaseService.shared.fetchTopSongs(limit: limit)
@@ -208,196 +229,6 @@ final class PlaylistDetailViewModel {
     }
 }
 
-// MARK: - Parser
-
-extension PlaylistDetailViewModel {
-    /// Parses InnerTube browse JSON into a PlaylistDetailInfo.
-    /// Extracts header metadata (title, author, song count, duration, thumbnail, description)
-    /// from musicDetailHeaderRenderer on the first page, and songs from the
-    /// track rows collected across every continuation page.
-    /// Branch count is inherent to tolerant InnerTube JSON parsing.
-    static func parsePlaylistDetail(firstPage json: [String: Any], rows: [[String: Any]], playlistId: String) -> PlaylistDetailInfo {
-        var title = "Unknown Playlist"
-        var authorName: String?
-        var authorBrowseId: String?
-        var authorAvatarUrl: String?
-        var descriptionText: String?
-        var songCount = 0
-        var duration = 0
-        var thumbnailUrl: String?
-        var songs: [SongItem] = []
-
-        let firstTabSectionInner = BrowseLens.firstSectionItem(json)
-        let firstTabSection = firstTabSectionInner
-            .flatMap { $0["itemSectionRenderer"] as? [String: Any] }
-            .flatMap { ($0["contents"] as? [[String: Any]])?.first }
-            ?? firstTabSectionInner
-
-        // YTM serves musicEditablePlaylistDetailHeaderRenderer only for
-        // playlists the signed-in user owns — the editability signal. The
-        // header isn't guaranteed to be the first item of the first
-        // section, so search the whole page.
-        let isEditable = Self.containsEditablePlaylistHeader(in: json)
-
-        let headerRenderer: [String: Any]? =
-            firstTabSection?["musicResponsiveHeaderRenderer"] as? [String: Any]
-            ?? (firstTabSection?["musicEditablePlaylistDetailHeaderRenderer"] as? NSDictionary)
-                .flatMap { ($0 as? [String: Any]) }
-                .flatMap { ($0["header"] as? NSDictionary) as? [String: Any] }
-                .flatMap {
-                    ($0["musicDetailHeaderRenderer"] as? [String: Any])
-                        ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-                }
-            ?? (json["header"] as? [String: Any]).flatMap {
-                $0["musicDetailHeaderRenderer"] as? [String: Any]
-                ?? $0["musicResponsiveHeaderRenderer"] as? [String: Any]
-            }
-
-        if let detailHeader = headerRenderer {
-            title = InnerTubeJSON.runsText(detailHeader["title"] as? [String: Any]) ?? title
-            thumbnailUrl = InnerTubeJSON.musicThumbnailURL(detailHeader)
-
-            descriptionText = detailHeader["description"]
-                .flatMap { $0 as? [String: Any] }
-                .flatMap { InnerTubeJSON.runsText($0) }
-
-            // Author from straplineTextOne
-            if let strapline = detailHeader["straplineTextOne"] as? [String: Any],
-               let runs = strapline["runs"] as? [[String: Any]],
-               let firstRun = runs.first,
-               let text = firstRun["text"] as? String {
-                authorName = text
-                authorBrowseId = (firstRun["navigationEndpoint"] as? [String: Any])
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-            }
-
-            // Author from facepile (editable/self-authored playlists)
-            if authorName == nil,
-               let facepile = detailHeader["facepile"] as? [String: Any],
-               let stack = facepile["avatarStackViewModel"] as? [String: Any] {
-                authorName = (stack["text"] as? [String: Any])?["content"] as? String
-                authorBrowseId = (stack["rendererContext"] as? [String: Any])
-                    .flatMap { $0["commandContext"] as? [String: Any] }
-                    .flatMap { $0["onTap"] as? [String: Any] }
-                    .flatMap { $0["innertubeCommand"] as? [String: Any] }
-                    .flatMap { $0["browseEndpoint"] as? [String: Any] }
-                    .flatMap { $0["browseId"] as? String }
-                if let avatars = stack["avatars"] as? [[String: Any]],
-                   let firstAvatar = avatars.first,
-                   let vm = firstAvatar["avatarViewModel"] as? [String: Any],
-                   let image = vm["image"] as? [String: Any],
-                   let sources = image["sources"] as? [[String: Any]],
-                   let firstSource = sources.first,
-                   let url = firstSource["url"] as? String {
-                    authorAvatarUrl = url
-                } else {
-                    Log.parser.debug("facepile found but failed to extract avatar URL")
-                    Log.parser.debug("facepile stack keys: \(stack.keys)")
-                    if let avatars = stack["avatars"] {
-                        Log.parser.debug("avatars type: \(type(of: avatars))")
-                    }
-                }
-            }
-
-            // Author from subtitle runs (fallback)
-            if authorName == nil,
-               let subtitle = detailHeader["subtitle"] as? [String: Any],
-               let runs = subtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.isEmpty || trimmed == "•" { continue }
-                    if let navEndpoint = run["navigationEndpoint"] as? [String: Any],
-                       let bind = navEndpoint["browseEndpoint"] as? [String: Any],
-                       let bid = bind["browseId"] as? String {
-                        authorName = trimmed; authorBrowseId = bid; break
-                    } else if authorName == nil {
-                        authorName = trimmed
-                    }
-                }
-            }
-
-            // Song count / duration from secondSubtitle
-            if let secondSubtitle = detailHeader["secondSubtitle"] as? [String: Any],
-               let runs = secondSubtitle["runs"] as? [[String: Any]] {
-                for run in runs {
-                    guard let text = run["text"] as? String else { continue }
-                    let trimmed = text.trimmingCharacters(in: .whitespaces)
-                    if trimmed.contains("song") || trimmed.contains("Song") ||
-                       trimmed.contains("track") || trimmed.contains("Track") ||
-                       trimmed.contains("video") || trimmed.contains("Video") {
-                        if let count = trimmed.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init).first {
-                            songCount = count
-                        }
-                    } else if trimmed.contains(":") {
-                        duration = DurationFormat.parseClock(trimmed) ?? 0
-                    } else {
-                        let lower = trimmed.lowercased()
-                        if lower.hasSuffix("min") || lower.hasSuffix("mins") || lower.hasSuffix("minute") || lower.hasSuffix("minutes") {
-                            let nums = trimmed.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init)
-                            if let minutes = nums.first {
-                                duration = minutes * 60
-                            }
-                        } else if lower.hasSuffix("hour") || lower.hasSuffix("hours") || lower.hasSuffix("hr") || lower.hasSuffix("hrs") {
-                            let nums = trimmed.components(separatedBy: CharacterSet.decimalDigits.inverted).compactMap(Int.init)
-                            if let hours = nums.first {
-                                duration = hours * 3600
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // --- Songs ---
-        // Rows were collected across every continuation page by the caller;
-        // continuation markers are already stripped.
-        for itemDict in rows {
-            if let renderer = itemDict["musicResponsiveListItemRenderer"] as? [String: Any],
-               let song = SongItem.from(renderer) {
-                songs.append(song)
-            }
-        }
-
-        // Use actual song data for total duration (more precise than header)
-        if songCount == 0 { songCount = songs.count }
-        let songDuration = songs.reduce(0) { $0 + $1.duration }
-        if songDuration > 0 {
-            duration = songDuration
-        }
-
-        return PlaylistDetailInfo(
-            title: title,
-            authorName: authorName,
-            authorBrowseId: authorBrowseId,
-            authorAvatarUrl: authorAvatarUrl,
-            descriptionText: descriptionText,
-            songCount: songCount,
-            duration: duration,
-            thumbnailUrl: thumbnailUrl,
-            playlistId: playlistId,
-            songs: songs,
-            isEditable: isEditable
-        )
-    }
-
-    /// True when `musicEditablePlaylistDetailHeaderRenderer` appears anywhere
-    /// in the page JSON — YTM only sends it for playlists the user owns.
-    static func containsEditablePlaylistHeader(in value: Any) -> Bool {
-        var stack: [Any] = [value]
-        while let node = stack.popLast() {
-            if let dict = node as? [String: Any] {
-                if dict["musicEditablePlaylistDetailHeaderRenderer"] != nil { return true }
-                stack.append(contentsOf: dict.values)
-            } else if let array = node as? [Any] {
-                stack.append(contentsOf: array)
-            }
-        }
-        return false
-    }
-}
-
 // MARK: - View
 
 struct PlaylistDetailView: View {
@@ -411,12 +242,14 @@ struct PlaylistDetailView: View {
     /// Selected rows by position in the full list (a playlist can hold the same song twice)
     @State private var selection: Set<Int> = []
     @State private var customCoverURL: String?
+    @State private var uploads = UploadLibrary.shared
+    @State private var showUploadPicker = false
 
     @Environment(\.dismiss) private var dismiss
 
-    init(playlistId: String) {
+    init(playlistId: String, title: String? = nil) {
         self.playlistId = playlistId
-        _viewModel = State(initialValue: PlaylistDetailViewModel(playlistId: playlistId))
+        _viewModel = State(initialValue: PlaylistDetailViewModel(playlistId: playlistId, title: title))
     }
 
     init(autoPlaylistRoute: AutoPlaylistRoute) {
@@ -458,7 +291,13 @@ struct PlaylistDetailView: View {
     var body: some View {
         Group {
             if let playlist = viewModel.playlist, viewModel.error == nil, !viewModel.isLoading {
-                playlistList(for: playlist)
+                if viewModel.autoRoute == .uploaded, playlist.songs.isEmpty {
+                    UploadsEmptyState(message: viewModel.uploadsError, showPicker: $showUploadPicker) {
+                        Task { await viewModel.refreshUploads() }
+                    }
+                } else {
+                    playlistList(for: playlist)
+                }
             } else {
                 ScrollView {
                     DetailStateContainer(
@@ -475,11 +314,10 @@ struct PlaylistDetailView: View {
             }
         }
         .miniPlayerTracksScroll()
-        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text(viewModel.playlist?.title ?? ""))
+        .navigationTitle(isSelecting ? SelectionTitle.text(count: selection.count) : Text(viewModel.playlist?.title ?? viewModel.knownTitle ?? ""))
         .onChange(of: viewModel.songsVersion) { _, _ in selection = [] }
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, placement: .toolbar, prompt: Text("Search in playlist"))
-        .searchToolbarBehavior(.minimize)
+        .playlistSearch($searchText, enabled: !showsUploadsEmptyState)
         .toolbar { selectionToolbar }
         .songSelectionToolbar(
             isSelecting: isSelecting,
@@ -499,15 +337,39 @@ struct PlaylistDetailView: View {
             await fetchEntity()
         }
         .task { await loadCustomCover() }
+        .task {
+            guard viewModel.autoRoute == .uploaded else { return }
+            uploads.markSeen()
+            await viewModel.refreshUploads()
+        }
+        .onChange(of: uploads.revision) { _, _ in
+            guard viewModel.autoRoute == .uploaded else { return }
+            Task { await viewModel.load() }
+        }
+        .uploadControls(showPicker: $showUploadPicker, enabled: viewModel.autoRoute == .uploaded)
         .onReceive(NotificationCenter.default.publisher(for: .libraryOrganizationDidChange)) { _ in
             Task { await loadCustomCover() }
         }
         .detailRouteSheet(item: $pendingRoute)
     }
 
+    /// Uploaded with nothing in it, where the middle of the screen takes over search and the top upload button
+    private var showsUploadsEmptyState: Bool {
+        guard viewModel.autoRoute == .uploaded else { return false }
+        // Before the list loads, go by the uploads already stored so the buttons don't pop in late
+        return viewModel.playlist.map { $0.songs.isEmpty } ?? !uploads.hasStoredUploads
+    }
+
     @ToolbarContentBuilder
     private var selectionToolbar: some ToolbarContent {
-        DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        if !showsUploadsEmptyState {
+            DefaultToolbarItem(kind: .search, placement: .topBarTrailing)
+        }
+        if viewModel.autoRoute == .uploaded, !isSelecting, !showsUploadsEmptyState {
+            ToolbarItem(placement: .topBarTrailing) {
+                UploadToolbarButton(showPicker: $showUploadPicker)
+            }
+        }
         if isSelecting, let playlist = viewModel.playlist {
             SelectionTopBarItems(
                 selection: $selection,
@@ -555,7 +417,13 @@ struct PlaylistDetailView: View {
     private func loadCustomCover() async {
         guard !playlistId.isEmpty else { return }
         let meta = await LibraryOrganizer.meta(for: playlistId)
-        customCoverURL = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        let cover = meta?.coverPath.flatMap { LibraryOrganizer.coverURL(fileName: $0)?.absoluteString }
+        // The page's artwork may be the removed cover, so show the one stored after the removal until the next reload
+        if customCoverURL != nil, cover == nil,
+           let artwork = await LibraryOrganizer.playlistArtworkURL(playlistId: playlistId) {
+            viewModel.playlist?.thumbnailUrl = artwork
+        }
+        customCoverURL = cover
     }
 
     private func fetchEntity() async {
@@ -738,7 +606,7 @@ struct PlaylistDetailView: View {
                     HeroArtworkView(url: thumbnailUrl)
                 } else {
                     let songArtwork = playlist.songs.compactMap(\.thumbnailUrl)
-                    if songArtwork.count >= 4 {
+                    if songArtwork.count >= 2 {
                         ArtworkMosaicView(urls: songArtwork)
                     } else if let firstArtwork = songArtwork.first {
                         HeroArtworkView(url: firstArtwork)
@@ -839,7 +707,7 @@ struct PlaylistDetailView: View {
         HStack {
             Spacer()
             switch viewModel.autoRoute {
-            case .likedSongs:
+            case .likedSongs, .uploaded:
                 Picker("", selection: Binding(
                     get: { viewModel.autoSongSort },
                     set: { viewModel.autoSongSort = $0 }
@@ -895,5 +763,18 @@ struct PlaylistDetailView: View {
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
         return parts
+    }
+}
+
+private extension View {
+    /// Search in the toolbar, left out when there's nothing to search
+    @ViewBuilder
+    func playlistSearch(_ text: Binding<String>, enabled: Bool) -> some View {
+        if enabled {
+            searchable(text: text, placement: .toolbar, prompt: Text("Search in playlist"))
+                .searchToolbarBehavior(.minimize)
+        } else {
+            self
+        }
     }
 }

@@ -160,7 +160,8 @@ func shareSong(
 }
 
 extension URL {
+    /// `list=` takes the bare id; music.youtube.com sends `list=VL…` to Home
     static func playlistShareURL(id: String) -> URL? {
-        URL(string: "https://music.youtube.com/playlist?list=\(id)")
+        URL(string: "https://music.youtube.com/playlist?list=\(LibraryBrowseParser.normalizePlaylistId(id))")
     }
 }

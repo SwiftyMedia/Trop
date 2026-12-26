@@ -69,7 +69,7 @@ extension PlayerController {
         let np = NowPlaying.shared
         let wasPlaying = np.isPlaying
         let position = np.currentTime
-        CrossfadeController.shared.cancelFade(reason: "cast")
+        CrossfadeController.shared.cancelFade()
         withMpv { mpv in
             var flag: Int32 = 1
             mpv_set_property(mpv, "pause", MPV_FORMAT_FLAG, &flag)

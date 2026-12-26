@@ -301,6 +301,8 @@
 "Mark as Unplayed" = "Mark as Unplayed";
 "Match Artwork" = "Match Artwork";
 "Match Artwork colors the whole app from the playing song's artwork." = "Match Artwork colors the whole app from the playing song's artwork.";
+"Match Beats" = "Match Beats";
+"Match Beats brings songs of similar tempo into time with each other while they overlap." = "Match Beats brings songs of similar tempo into time with each other while they overlap.";
 "Maximum number of characters exceeded" = "Maximum number of characters exceeded";
 "May" = "May";
 "Medium" = "Medium";
@@ -494,6 +496,8 @@
 "Sleep" = "Sleep";
 "Sleep Timer" = "Sleep Timer";
 "Slower" = "Slower";
+"Smart Transitions" = "Smart Transitions";
+"Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set." = "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.";
 "Solid" = "Solid";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";

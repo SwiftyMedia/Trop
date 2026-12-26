@@ -79,8 +79,17 @@ final class NowPlaying {
     private var timer: Timer?
     var lastManualSkipTime: Date?
     private var isResolvingNext = false
-    /// Timestamps of the last mid-play failure per videoId, to bound retries.
-    private var lastFailureAt: [String: Date] = [:]
+    /// Waits before each retry of a failing stream; YouTube can reject a song's URLs for a few seconds
+    private static let streamRetryDelays: [Double] = [0, 0.5, 1, 2, 4]
+    /// Counts the songs asked for, so a slower load of an earlier one can be dropped
+    @ObservationIgnored private(set) var playRequest = 0
+    /// Retries used up by the current song
+    private var streamRetries = 0
+    private var streamRetryTask: Task<Void, Never>?
+    /// When the player last opened the current song
+    @ObservationIgnored private var streamOpenedAt: Date?
+    /// Where the current song's stream broke off, to load it again from there
+    @ObservationIgnored private(set) var streamResumeAt: TimeInterval?
 
     private static let queueKey = "nowPlaying.queue"
     private static let queueIndexKey = "nowPlaying.queueIndex"
@@ -134,6 +143,7 @@ final class NowPlaying {
     }
 
     func setQueue(_ songs: [SongItem], startIndex: Int) {
+        beginPlayRequest()
         queueSongs = songs
         queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
         originalQueue = nil
@@ -291,6 +301,8 @@ final class NowPlaying {
         self.currentTime = 0
         self.duration = 0
         self.videoId = videoId
+        beginPlayRequest()
+        streamOpenedAt = nil
         self.hasVideo = false
         self.videoAvailabilityVideoId = nil
         resolvePodcastEpisodeFlag(videoId: videoId)
@@ -404,11 +416,11 @@ final class NowPlaying {
 
     func stopped(videoId: String?, isEof: Bool = true) {
         guard self.videoId == videoId else { return }
-        if let skipTime = lastManualSkipTime, Date().timeIntervalSince(skipTime) < 2, isResolvingNext {
-            return
-        }
         guard isEof else {
             recoverFromPlaybackFailure(videoId: videoId)
+            return
+        }
+        if let skipTime = lastManualSkipTime, Date().timeIntervalSince(skipTime) < 2, isResolvingNext {
             return
         }
         currentTime = duration
@@ -464,39 +476,6 @@ final class NowPlaying {
             } catch {
                 Log.nowPlaying.error("Autoplay similar failed: \(error)")
                 isPlaying = false
-            }
-        }
-    }
-
-    /// A stream that failed to open or died mid-play (not EOF, not a manual skip): drop the
-    /// possibly-expired cached URL and re-resolve once. Repeated failures for
-    /// the same video are only retried after a cooldown to avoid a loop.
-    private func recoverFromPlaybackFailure(videoId: String?) {
-        guard let videoId else {
-            isPlaying = false
-            return
-        }
-        PlayerController.shared.handleVideoStreamFailure()
-        if let last = lastFailureAt[videoId], Date().timeIntervalSince(last) < 30 {
-            isPlaying = false
-            return
-        }
-        lastFailureAt[videoId] = Date()
-        isPlaying = false
-        Log.nowPlaying.notice("Stream failed to open or mid-play, re-resolving \(videoId)")
-        Task {
-            await PlayerConfigStore.shared.notifyStreamRejection()
-            // Also stops trusting the client that gave the dead URL
-            await StreamFallback.streamFailed(videoId: videoId, using: InnerTubeClient.tropShared)
-            do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
-                // Success – allow future retries for this video
-                _ = await MainActor.run { self.lastFailureAt.removeValue(forKey: videoId) }
-            } catch {
-                Log.nowPlaying.error("Mid-play recovery failed: \(error)")
-                if self.videoId == videoId {
-                    isPlaying = false
-                }
             }
         }
     }
@@ -574,7 +553,8 @@ final class NowPlaying {
         if !isSampleStale {
             if sample.dur > 0 {
                 player.updateNowPlayingProgress(sample: sample, force: false)
-            } else {
+            } else if sample.pos > 0 || (streamOpenedAt == nil && streamResumeAt == nil) {
+                // Otherwise the stream broke off; its place is needed to resume
                 currentTime = sample.pos
                 duration = sample.dur
             }
@@ -627,6 +607,86 @@ final class NowPlaying {
         withAnimation(.easeInOut(duration: 0.5)) {
             settings.artworkSeedColor = seed
         }
+    }
+}
+
+// MARK: - Stream recovery
+
+extension NowPlaying {
+    /// Called when the player has opened a song
+    func didOpenStream(videoId: String?) {
+        streamOpenedAt = Date()
+        // Only lookups are left, which can outlast a short song; Next and the song's end mustn't wait for them
+        if videoId == self.videoId { isResolvingNext = false }
+    }
+
+    /// Another song, or this one from the top: loads and retries still running are for nothing
+    private func beginPlayRequest() {
+        playRequest += 1
+        streamRetryTask?.cancel()
+        streamRetryTask = nil
+        streamRetries = 0
+        streamResumeAt = nil
+    }
+
+    /// From a stream breaking off until the player has opened it again
+    var isRecoveringStream: Bool { streamRetries > 0 && streamOpenedAt == nil }
+
+    /// A stream that failed to open or died mid-play (not EOF): drop the possibly-expired cached URL and
+    /// re-resolve, a limited number of times until the song has played for a while
+    private func recoverFromPlaybackFailure(videoId: String?) {
+        isPlaying = false
+        guard let videoId else { return }
+        PlayerController.shared.handleVideoStreamFailure()
+        if let openedAt = streamOpenedAt {
+            if Date().timeIntervalSince(openedAt) > 30 { streamRetries = 0 }
+            // A live stream has no place to go back to
+            streamResumeAt = PlayerController.shared.isLiveStream ? nil : currentTime
+        }
+        streamOpenedAt = nil
+        guard streamRetries < Self.streamRetryDelays.count else {
+            Log.nowPlaying.error("Stream keeps failing, giving up on \(videoId)")
+            return
+        }
+        let delay = Self.streamRetryDelays[streamRetries]
+        streamRetries += 1
+        Log.nowPlaying.notice("Stream failed to open or mid-play, re-resolving \(videoId) in \(delay)s")
+        let request = playRequest
+        streamRetryTask?.cancel()
+        streamRetryTask = Task {
+            await PlayerConfigStore.shared.notifyStreamRejection()
+            // Also stops trusting the client that gave the dead URL
+            await StreamFallback.streamFailed(videoId: videoId, using: InnerTubeClient.tropShared)
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled else { return }
+            streamRetryTask = nil
+            guard request == playRequest else { return }
+            do {
+                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, request: request)
+            } catch {
+                Log.nowPlaying.error("Stream recovery failed: \(error)")
+                if request == playRequest { recoverFromPlaybackFailure(videoId: videoId) }
+            }
+        }
+    }
+
+    /// Loads the current song again when its stream was given up on, as the player has nothing to unpause
+    func restartIfUnloaded() -> Bool {
+        let player = PlayerController.shared
+        guard !isPlaying, streamRetryTask == nil, let videoId,
+              player.currentVideoId != videoId, player.pendingVideoId == nil,
+              queueSongs.indices.contains(queueIndex), queueSongs[queueIndex].videoId == videoId
+        else { return false }
+        let resumeAt = streamResumeAt
+        playCurrentSong(logContext: "restart")
+        streamResumeAt = resumeAt
+        return true
+    }
+
+    /// Whether the song's stream ended well before the song. Ending twice at the same place means there is no more
+    func isCutOff(videoId: String?) -> Bool {
+        guard videoId == self.videoId, duration - currentTime > 5 else { return false }
+        return streamResumeAt.map { abs(currentTime - $0) > 1 } ?? true
     }
 }
 

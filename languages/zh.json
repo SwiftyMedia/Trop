@@ -627,5 +627,9 @@
   "Your uploaded songs": "你上传的歌曲",
   "s": "秒",
   "subscribers": "位订阅者",
-  "Google Cast": "Google Cast"
+  "Google Cast": "Google Cast",
+  "Smart Transitions": "智能过渡",
+  "Match Beats": "节拍匹配",
+  "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.": "“智能过渡”会跳过静音，并根据歌曲的结尾和开头调整每次渐变，最长不超过你设定的时长。",
+  "Match Beats brings songs of similar tempo into time with each other while they overlap.": "“节拍匹配”会让速度相近的歌曲在重叠时节拍同步。"
 }

@@ -301,6 +301,8 @@
 "Mark as Unplayed" = "标记为未播放";
 "Match Artwork" = "跟随封面";
 "Match Artwork colors the whole app from the playing song's artwork." = "“跟随封面”会根据正在播放歌曲的封面为整个应用配色。";
+"Match Beats" = "节拍匹配";
+"Match Beats brings songs of similar tempo into time with each other while they overlap." = "“节拍匹配”会让速度相近的歌曲在重叠时节拍同步。";
 "Maximum number of characters exceeded" = "超出最大字符数";
 "May" = "五月";
 "Medium" = "中";
@@ -494,6 +496,8 @@
 "Sleep" = "睡眠";
 "Sleep Timer" = "睡眠定时器";
 "Slower" = "减慢";
+"Smart Transitions" = "智能过渡";
+"Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set." = "“智能过渡”会跳过静音，并根据歌曲的结尾和开头调整每次渐变，最长不超过你设定的时长。";
 "Solid" = "纯色";
 "Song options" = "歌曲选项";
 "Song title — e.g. Adele - Hello" = "歌曲名称 — 例如 Adele - Hello";

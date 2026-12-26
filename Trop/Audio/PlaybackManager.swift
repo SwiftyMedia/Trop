@@ -14,7 +14,12 @@ actor PlaybackManager {
 
     private var inflightResolutions: [String: Task<PlaybackResult, Error>] = [:]
     /// `resolveAndPlay` calls in flight, kept apart so a plain resolve never counts as a play
-    private var inflightPlays: [String: Task<PlaybackResult, Error>] = [:]
+    private var inflightPlays: [String: InflightPlay] = [:]
+
+    private struct InflightPlay {
+        let request: Int
+        let task: Task<PlaybackResult, Error>
+    }
 
     private func resolutionKey(videoId: String, forDownload: Bool) -> String {
         forDownload ? "\(videoId):download" : videoId
@@ -22,10 +27,14 @@ actor PlaybackManager {
 
     private init() {}
 
-    /// Resolve a video and start playback. Returns the result used, or throws.
+    /// Resolve a video and start playback, unless another song is picked meanwhile. Returns the result used, or throws.
+    /// `request` is NowPlaying's `playRequest` this load is for, by default the current one
     @discardableResult
-    func resolveAndPlay(videoId: String) async throws -> PlaybackResult {
-        await MainActor.run { SponsorBlockIntegration.shared.warm(for: videoId) }
+    func resolveAndPlay(videoId: String, request: Int? = nil) async throws -> PlaybackResult {
+        let request = await MainActor.run {
+            SponsorBlockIntegration.shared.warm(for: videoId)
+            return request ?? NowPlaying.shared.playRequest
+        }
         if let localPath = await DownloadManager.shared.localURL(for: videoId) {
             let song = await MainActor.run { NowPlaying.shared.queueSongs.first { $0.videoId == videoId } }
             let artists = song?.artists ?? []
@@ -36,7 +45,8 @@ actor PlaybackManager {
                 videoId: videoId,
                 duration: song.map { TimeInterval($0.duration) },
                 artists: artists,
-                thumbnailUrl: song?.thumbnailUrl
+                thumbnailUrl: song?.thumbnailUrl,
+                request: request
             )
             let hasVideo = await MainActor.run {
                 let hasVideo = DownloadManager.shared.videoURL(for: videoId) != nil
@@ -73,33 +83,35 @@ actor PlaybackManager {
                 artists: queueSong?.artists ?? [],
                 loudnessDb: cached.loudnessDb,
                 thumbnailUrl: queueSong?.thumbnailUrl,
-                isLive: cached.isLive
+                isLive: cached.isLive,
+                request: request
             )
             await publishVideoAvailability(result: cached, videoId: videoId, rowType: queueSong?.musicVideoType)
             return cached
         }
 
-        if let existing = inflightPlays[videoId] {
-            return try await existing.value
+        let existing = inflightPlays[videoId]
+        if let existing, existing.request == request {
+            return try await existing.task.value
         }
 
-        // A preload of this song may still be running (quick tap on Next); play its result
-        let pending = inflightResolutions[videoId]
+        // A preload of this song may still be running (quick tap on Next), or an earlier request for it; play its result
+        let pending = inflightResolutions[videoId] ?? existing?.task
         let task = Task { [self] in
             if let pending, let result = try? await pending.value {
-                await playNetworkResult(result, videoId: videoId)
+                await playNetworkResult(result, videoId: videoId, request: request)
                 return result
             }
-            return try await resolveAndPlayFromNetwork(videoId: videoId)
+            return try await resolveAndPlayFromNetwork(videoId: videoId, request: request)
         }
-        inflightPlays[videoId] = task
-        defer { inflightPlays.removeValue(forKey: videoId) }
+        inflightPlays[videoId] = InflightPlay(request: request, task: task)
+        defer { clearInflightPlay(videoId: videoId, request: request) }
         return try await task.value
     }
 
     /// Runs the client fallback chain for playback. Only called once per
     /// videoId by `resolveAndPlay`, which owns the in-flight dedup entry.
-    private func resolveAndPlayFromNetwork(videoId: String) async throws -> PlaybackResult {
+    private func resolveAndPlayFromNetwork(videoId: String, request playRequest: Int) async throws -> PlaybackResult {
         var request = await streamRequest(videoId: videoId, forDownload: false)
         request.options.audioQuality = SettingsStore.shared.audioQuality
         // Skip the URL check for recently good clients; NowPlaying re-resolves a dead URL
@@ -109,11 +121,11 @@ actor PlaybackManager {
             using: InnerTubeClient.tropShared,
             providers: .tropLive
         )
-        await playNetworkResult(result, videoId: videoId)
+        await playNetworkResult(result, videoId: videoId, request: playRequest)
         return result
     }
 
-    private func playNetworkResult(_ result: PlaybackResult, videoId: String) async {
+    private func playNetworkResult(_ result: PlaybackResult, videoId: String, request: Int) async {
         let queueSong = await queueSong(for: videoId)
         if let resolvedTitle = result.title,
            let queueSong,
@@ -124,7 +136,7 @@ actor PlaybackManager {
                     + "resolved=\(resolvedTitle) by \(result.author ?? "")"
             )
         }
-        await PlayerController.shared.play(
+        let hasStarted = await PlayerController.shared.play(
             url: result.streamUrl,
             title: queueSong?.title ?? result.title,
             artist: queueSong.flatMap(Self.artistLine) ?? result.author,
@@ -133,8 +145,12 @@ actor PlaybackManager {
             artists: queueSong?.artists ?? [],
             loudnessDb: result.loudnessDb,
             thumbnailUrl: queueSong?.thumbnailUrl,
-            isLive: result.isLive
+            isLive: result.isLive,
+            request: request
         )
+        // Only lookups are left; a retry after a dead URL must start over, not join this play
+        clearInflightPlay(videoId: videoId, request: request)
+        guard hasStarted else { return }
         await publishVideoAvailability(result: result, videoId: videoId, rowType: queueSong?.musicVideoType)
         await LyricsService.shared.refresh(videoId: videoId)
     }
@@ -148,6 +164,10 @@ actor PlaybackManager {
         }
         if isUpload { request.chain = ClientFallbackChain.uploads }
         return request
+    }
+
+    private func clearInflightPlay(videoId: String, request: Int) {
+        if inflightPlays[videoId]?.request == request { inflightPlays.removeValue(forKey: videoId) }
     }
 
     private func clearInflight(key: String) {
@@ -262,7 +282,7 @@ actor PlaybackManager {
             return try await existing.value
         }
         if !forDownload, let playing = inflightPlays[videoId] {
-            return try await playing.value
+            return try await playing.task.value
         }
 
         let task = Task { [self] in

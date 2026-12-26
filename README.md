@@ -43,6 +43,7 @@ To build an unsigned IPA locally, run `./build_ipa.sh`; the output is `build/Tro
 - [InnerTubeX](https://github.com/MetrolistGroup/innertubex) - eXtended InnerTube API library for Kotlin
 - [zemer-cipher](https://github.com/ZemerTeam/zemer-cipher) - YouTube cipher deobfuscation and PoToken generation
 - [Metrolist](https://github.com/MetrolistGroup/Metrolist) - YouTube Music client for Android
+- [SongRec](https://github.com/marin-m/SongRec) - Shazam fingerprints for song recognition
 
 ## Community
 

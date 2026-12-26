@@ -1650,6 +1650,7 @@ extension PlayerController {
 
 extension PlayerController {
     func assertAudioSession() {
+        guard !SongListener.isOn else { return }
         let session = AVAudioSession.sharedInstance()
         do {
             if session.category != .playback || session.mode != .default {

@@ -15,6 +15,7 @@ struct SearchView: View {
     @FocusState private var fieldFocused: Bool
 
     @State private var pendingRoute: DetailRoute?
+    @State private var isRecognizing = false
 
     init(onExitSearch: @escaping () -> Void = {}) {
         self.onExitSearch = onExitSearch
@@ -45,6 +46,9 @@ struct SearchView: View {
             .onChange(of: router.selectedTabIndex) { _, _ in
                 focusIfSearchTab()
             }
+            .sheet(isPresented: $isRecognizing) {
+                SongRecognitionView { submit($0) }
+            }
             .task(id: viewModel.results.count) {
                 let urls = viewModel.results
                     .flatMap(\.items)
@@ -68,7 +72,9 @@ struct SearchView: View {
                     .submitLabel(.search)
                     .autocorrectionDisabled()
                     .onSubmit { submit(nil) }
-                if !viewModel.fieldText.isEmpty {
+                if viewModel.fieldText.isEmpty {
+                    recognizeButton
+                } else {
                     Button {
                         viewModel.fieldText = ""
                     } label: {
@@ -90,6 +96,20 @@ struct SearchView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
+    }
+
+    /// Names a song playing nearby; the clear button takes its place while there is text
+    private var recognizeButton: some View {
+        Button {
+            fieldFocused = false
+            isRecognizing = true
+        } label: {
+            Image(systemName: "waveform")
+                .foregroundStyle(settings.accentColor)
+                .contentShape(Rectangle().inset(by: -12))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Recognize Song")
     }
 
     private var sortMenu: some View {

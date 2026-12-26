@@ -11,6 +11,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Trop uses your local network to find Google Cast devices to play music on.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Trop listens to music playing nearby to find the song. Only a sound fingerprint is sent to Shazam, never the recording.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

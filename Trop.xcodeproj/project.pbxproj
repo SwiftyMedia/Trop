@@ -29,7 +29,18 @@
 		14B578E52FF20DCF006B3990 /* Marquee in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578E42FF20DCF006B3990 /* Marquee */; };
 		14B578F32FF21002006B3990 /* SwiftyTube in Frameworks */ = {isa = PBXBuildFile; productRef = 14B578F22FF21001006B3990 /* SwiftyTube */; };
 		14B579032FF30003006B3990 /* GoogleCastDynamic in Frameworks */ = {isa = PBXBuildFile; productRef = 14B579022FF30002006B3990 /* GoogleCastDynamic */; };
+		14C100023100000000BE059E /* TropWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 14C100013100000000BE059E /* TropWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		14C1000A3100000000BE059E /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 14B576272FF190EF006B3990 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 14C100093100000000BE059E;
+			remoteInfo = TropWidget;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
 		1442DDC53040C1BE0032F8CD /* Embed Frameworks */ = {
@@ -50,6 +61,17 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		14C100083100000000BE059E /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				14C100023100000000BE059E /* TropWidget.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -62,6 +84,7 @@
 		144200073040C1BE0032F8CD /* fk_libswscale.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = fk_libswscale.xcframework; path = "build/ffmpeg-kit-xcframeworks/fk_libswscale.xcframework"; sourceTree = SOURCE_ROOT; };
 		144200083040C1BE0032F8CD /* ffmpegkit.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = ffmpegkit.xcframework; path = "build/ffmpeg-kit-xcframeworks/ffmpegkit.xcframework"; sourceTree = SOURCE_ROOT; };
 		14B5762F2FF190EF006B3990 /* Trop.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Trop.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		14C100013100000000BE059E /* TropWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TropWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -72,6 +95,21 @@
 			);
 			target = 14B5762E2FF190EF006B3990 /* Trop */;
 		};
+		14C1000F3100000000BE059E /* Exceptions for "Trop" folder in "TropWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				"/Localized: Resources/Localizable.strings",
+				Search/Recognition/RecognitionActivity.swift,
+			);
+			target = 14C100093100000000BE059E /* TropWidget */;
+		};
+		14C100033100000000BE059E /* Exceptions for "TropWidget" folder in "TropWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 14C100093100000000BE059E /* TropWidget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -79,8 +117,17 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				14B578EA2FF30001006B3990 /* Exceptions for "Trop" folder in "Trop" target */,
+				14C1000F3100000000BE059E /* Exceptions for "Trop" folder in "TropWidget" target */,
 			);
 			path = Trop;
+			sourceTree = "<group>";
+		};
+		14C100043100000000BE059E /* TropWidget */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				14C100033100000000BE059E /* Exceptions for "TropWidget" folder in "TropWidget" target */,
+			);
+			path = TropWidget;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -129,6 +176,7 @@
 			isa = PBXGroup;
 			children = (
 				14B576312FF190EF006B3990 /* Trop */,
+				14C100043100000000BE059E /* TropWidget */,
 				144200003040C1BE0032F8CD /* Frameworks */,
 				14B576302FF190EF006B3990 /* Products */,
 				14D78C92308D012A00BE059E /* Recovered References */,
@@ -139,6 +187,7 @@
 			isa = PBXGroup;
 			children = (
 				14B5762F2FF190EF006B3990 /* Trop.app */,
+				14C100013100000000BE059E /* TropWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -161,12 +210,14 @@
 				14B5762C2FF190EF006B3990 /* Frameworks */,
 				1442DDC53040C1BE0032F8CD /* Embed Frameworks */,
 				14B5762D2FF190EF006B3990 /* Resources */,
+				14C100083100000000BE059E /* Embed App Extensions */,
 				250D2C10929042AA8A8BE59906F78CD5 /* InjectUIFileSharingEnabled */,
 				14B5763D2FF190F0006B3990 /* SwiftLint */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				14C1000B3100000000BE059E /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				14B576312FF190EF006B3990 /* Trop */,
@@ -184,6 +235,25 @@
 			productReference = 14B5762F2FF190EF006B3990 /* Trop.app */;
 			productType = "com.apple.product-type.application";
 		};
+		14C100093100000000BE059E /* TropWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 14C1000C3100000000BE059E /* Build configuration list for PBXNativeTarget "TropWidget" */;
+			buildPhases = (
+				14C100053100000000BE059E /* Sources */,
+				14C100073100000000BE059E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				14C100043100000000BE059E /* TropWidget */,
+			);
+			name = TropWidget;
+			productName = TropWidget;
+			productReference = 14C100013100000000BE059E /* TropWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -196,6 +266,9 @@
 				TargetAttributes = {
 					14B5762E2FF190EF006B3990 = {
 						CreatedOnToolsVersion = 26.3;
+					};
+					14C100093100000000BE059E = {
+						CreatedOnToolsVersion = 26.6;
 					};
 				};
 			};
@@ -223,12 +296,20 @@
 			projectRoot = "";
 			targets = (
 				14B5762E2FF190EF006B3990 /* Trop */,
+				14C100093100000000BE059E /* TropWidget */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
 		14B5762D2FF190EF006B3990 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		14C100073100000000BE059E /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -287,7 +368,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		14C100053100000000BE059E /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		14C1000B3100000000BE059E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 14C100093100000000BE059E /* TropWidget */;
+			targetProxy = 14C1000A3100000000BE059E /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		14B576382FF190F0006B3990 /* Debug */ = {
@@ -325,6 +421,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -345,6 +442,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.0.8;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -390,6 +488,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -404,6 +503,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
+				MARKETING_VERSION = 0.0.8;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = iphoneos;
@@ -421,7 +521,6 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
 				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -430,7 +529,6 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.0.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.686udjie.Trop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
@@ -451,7 +549,6 @@
 				CLANG_WARN_DOCUMENTATION_COMMENTS = NO;
 				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = NO;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_PREVIEWS = YES;
 				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -460,13 +557,50 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.0.8;
 				PRODUCT_BUNDLE_IDENTIFIER = com.686udjie.Trop;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		14C1000D3100000000BE059E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TropWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Trop;
+				PRODUCT_BUNDLE_IDENTIFIER = com.686udjie.Trop.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		14C1000E3100000000BE059E /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TropWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Trop;
+				PRODUCT_BUNDLE_IDENTIFIER = com.686udjie.Trop.Widget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -490,6 +624,15 @@
 			buildConfigurations = (
 				14B5763B2FF190F0006B3990 /* Debug */,
 				14B5763C2FF190F0006B3990 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		14C1000C3100000000BE059E /* Build configuration list for PBXNativeTarget "TropWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				14C1000D3100000000BE059E /* Debug */,
+				14C1000E3100000000BE059E /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

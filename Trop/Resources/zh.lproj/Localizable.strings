@@ -16,6 +16,7 @@
 "2 Columns" = "2 列";
 "2010s" = "2010 年代";
 "3 Columns" = "3 列";
+"A call or music in Trop took over the sound." = "通话或 Trop 中的音乐占用了声音。";
 "About" = "关于";
 "Accent Color" = "强调色";
 "Account" = "账户";
@@ -43,6 +44,7 @@
 "Albums for you" = "为你推荐的专辑";
 "All Results" = "全部结果";
 "Allow This Song Again" = "重新允许此歌曲";
+"Allow the microphone in Settings to recognize songs playing nearby." = "请在“设置”中允许使用麦克风，以识别附近播放的歌曲。";
 "Also changes the cover on YouTube Music." = "也会更改 YouTube Music 上的封面。";
 "Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "同时保存下载内容的视频（如有）。视频会占用更多存储空间，已有的下载仍只保留音频。";
 "App volume" = "应用音量";
@@ -72,6 +74,7 @@
 "Button 1" = "按钮 1";
 "Button 2" = "按钮 2";
 "Buttons" = "按钮";
+"Can't Hear Any Music" = "听不到音乐";
 "Cancel" = "取消";
 "Canvas" = "画布";
 "Center" = "居中";
@@ -88,6 +91,7 @@
 "Client" = "客户端";
 "Close" = "关闭";
 "Closest matches to this song" = "与此歌曲最相似的内容";
+"Closest version on YouTube Music" = "YouTube Music 上最接近的版本";
 "Comments" = "评论";
 "Comments are disabled for this song" = "此歌曲已关闭评论";
 "Comments · %@" = "评论 · %@";
@@ -97,6 +101,7 @@
 "Connect external services to enhance your experience." = "连接外部服务以提升体验。";
 "Connect to enable Spotify Canvas" = "连接以启用 Spotify 动态画布";
 "Connect to show listening activity" = "连接以显示聆听活动";
+"Connect to the internet to recognize songs." = "请连接网络以识别歌曲。";
 "Content" = "内容";
 "Content & Lyrics" = "内容与歌词";
 "Content Filtering" = "内容过滤";
@@ -108,6 +113,7 @@
 "Could not parse artist details" = "无法解析艺人详情";
 "Could not parse playlist details" = "无法解析播放列表详情";
 "Could not parse podcast details" = "无法解析播客详情";
+"Couldn't Recognize the Song" = "无法识别歌曲";
 "Couldn't Save" = "无法保存";
 "Couldn't Update Playlist" = "无法更新播放列表";
 "Couldn't change the cover on YouTube Music." = "无法更改 YouTube Music 上的封面。";
@@ -240,6 +246,7 @@
 "Higher" = "升高";
 "Hip-Hop" = "嘻哈";
 "History" = "历史记录";
+"Hold your device near the music. You can leave Trop while it listens." = "请将设备靠近音乐。聆听时你可以离开 Trop。";
 "Home" = "主页";
 "Home Feed" = "主页动态";
 "Hour" = "小时";
@@ -269,6 +276,8 @@
 "Links" = "链接";
 "Listen together" = "一起听";
 "Listening" = "聆听";
+"Listening Stopped" = "已停止聆听";
+"Listening…" = "正在聆听…";
 "Live performances" = "现场演出";
 "Loading album..." = "正在加载专辑...";
 "Loading album…" = "正在加载专辑…";
@@ -308,6 +317,8 @@
 "Medium" = "中";
 "Metadata & stream information" = "元数据与串流信息";
 "Metal" = "金属";
+"Microphone Access Is Off" = "麦克风权限已关闭";
+"Microphone on" = "麦克风已开启";
 "Minimum Duration" = "最短时长";
 "Minimum Track Duration" = "最短歌曲时长";
 "Minute" = "分钟";
@@ -320,6 +331,7 @@
 "More like “%@”" = "更多类似“%@”";
 "More options" = "更多选项";
 "Most Relevant" = "最相关";
+"Move closer to the music and try again." = "请靠近音乐后重试。";
 "Music videos" = "音乐视频";
 "My Top 100" = "我的热门 100 首";
 "Name (A–Z)" = "名称 (A–Z)";
@@ -338,6 +350,8 @@
 "Next" = "下一首";
 "No Downloads Yet" = "暂无下载";
 "No History" = "没有历史记录";
+"No Internet Connection" = "无网络连接";
+"No Match Found" = "未找到匹配的歌曲";
 "No Playlists" = "没有播放列表";
 "No Recent Searches" = "没有最近搜索";
 "No Results" = "没有结果";
@@ -366,7 +380,9 @@
 "Off" = "关闭";
 "Online" = "在线";
 "Open %@ on any device, sign in to your Google account, and enter this code." = "在任意设备上打开 %@，登录你的 Google 账号，然后输入此代码。";
+"Open Settings" = "打开设置";
 "Open Sign-In Page" = "打开登录页面";
+"Open in Trop" = "在 Trop 中打开";
 "Options" = "选项";
 "Organize" = "整理";
 "Organize…" = "整理…";
@@ -382,8 +398,11 @@
 "Play" = "播放";
 "Play All" = "全部播放";
 "Play Next" = "下一首播放";
+"Play Song" = "播放歌曲";
 "Play all" = "全部播放";
 "Play episodes from the top" = "从顶部播放剧集";
+"Play it out loud, not in headphones." = "请外放播放，不要使用耳机。";
+"Play the song out loud." = "请外放播放歌曲。";
 "Playback & Offline" = "播放与离线";
 "Playback Speed" = "播放速度";
 "Played" = "已播放";
@@ -416,6 +435,7 @@
 "Recently Added" = "最近添加";
 "Recently Played" = "最近播放";
 "Recently searched" = "最近搜索";
+"Recognize Song" = "识别歌曲";
 "Refetch" = "重新获取";
 "Region" = "地区";
 "Relax" = "放松";
@@ -474,6 +494,7 @@
 "Show Hidden Playlists" = "显示隐藏的播放列表";
 "Show Interval Indicator" = "显示间隔指示器";
 "Show Quick Picks" = "显示快捷精选";
+"Show Search Results" = "显示搜索结果";
 "Show more replies" = "显示更多回复";
 "Shows a progress ring during long instrumental gaps" = "在较长的纯音乐间隔期间显示进度环";
 "Shuffle" = "随机播放";
@@ -499,6 +520,7 @@
 "Smart Transitions" = "智能过渡";
 "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set." = "“智能过渡”会跳过静音，并根据歌曲的结尾和开头调整每次渐变，最长不超过你设定的时长。";
 "Solid" = "纯色";
+"Something went wrong. Try again." = "出了点问题，请重试。";
 "Song options" = "歌曲选项";
 "Song title — e.g. Adele - Hello" = "歌曲名称 — 例如 Adele - Hello";
 "Songs" = "歌曲";
@@ -558,12 +580,14 @@
 "This action cannot be undone." = "此操作无法撤销。";
 "This can't be undone." = "此操作无法撤销。";
 "This comment can't be edited." = "无法编辑此评论。";
+"This exact song wasn't found on YouTube Music." = "未在 YouTube Music 上找到这首歌曲。";
 "This permanently deletes all offline tracks from your device." = "这会永久删除设备上的所有离线歌曲。";
 "This song could not be found in the playlist." = "在播放列表中找不到这首歌曲。";
 "This song is already in your YouTube Music uploads." = "这首歌曲已在你的 YouTube Music 上传内容中。";
 "This week" = "本周";
 "Title" = "标题";
 "Today" = "今天";
+"Too Many Tries" = "尝试次数过多";
 "Top" = "热门";
 "Top & newest from YouTube" = "来自 YouTube 的热门与最新评论";
 "Top 100" = "热门 100 首";
@@ -613,6 +637,7 @@
 "Views" = "观看次数";
 "Violent or repulsive content" = "暴力或令人反感的内容";
 "Vocal" = "人声";
+"Wait a minute, then try again." = "请稍等一分钟后重试。";
 "Waiting for You" = "等待你完成";
 "Waiting for login…" = "等待登录…";
 "Watching" = "观看中";

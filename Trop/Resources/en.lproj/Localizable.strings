@@ -16,6 +16,7 @@
 "2 Columns" = "2 Columns";
 "2010s" = "2010s";
 "3 Columns" = "3 Columns";
+"A call or music in Trop took over the sound." = "A call or music in Trop took over the sound.";
 "About" = "About";
 "Accent Color" = "Accent Color";
 "Account" = "Account";
@@ -43,6 +44,7 @@
 "Albums for you" = "Albums for you";
 "All Results" = "All Results";
 "Allow This Song Again" = "Allow This Song Again";
+"Allow the microphone in Settings to recognize songs playing nearby." = "Allow the microphone in Settings to recognize songs playing nearby.";
 "Also changes the cover on YouTube Music." = "Also changes the cover on YouTube Music.";
 "Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only." = "Also saves the video of downloads that have one. Videos take up much more space, and existing downloads stay audio only.";
 "App volume" = "App volume";
@@ -72,6 +74,7 @@
 "Button 1" = "Button 1";
 "Button 2" = "Button 2";
 "Buttons" = "Buttons";
+"Can't Hear Any Music" = "Can't Hear Any Music";
 "Cancel" = "Cancel";
 "Canvas" = "Canvas";
 "Center" = "Center";
@@ -88,6 +91,7 @@
 "Client" = "Client";
 "Close" = "Close";
 "Closest matches to this song" = "Closest matches to this song";
+"Closest version on YouTube Music" = "Closest version on YouTube Music";
 "Comments" = "Comments";
 "Comments are disabled for this song" = "Comments are disabled for this song";
 "Comments · %@" = "Comments · %@";
@@ -97,6 +101,7 @@
 "Connect external services to enhance your experience." = "Connect external services to enhance your experience.";
 "Connect to enable Spotify Canvas" = "Connect to enable Spotify Canvas";
 "Connect to show listening activity" = "Connect to show listening activity";
+"Connect to the internet to recognize songs." = "Connect to the internet to recognize songs.";
 "Content" = "Content";
 "Content & Lyrics" = "Content & Lyrics";
 "Content Filtering" = "Content Filtering";
@@ -108,6 +113,7 @@
 "Could not parse artist details" = "Could not parse artist details";
 "Could not parse playlist details" = "Could not parse playlist details";
 "Could not parse podcast details" = "Could not parse podcast details";
+"Couldn't Recognize the Song" = "Couldn't Recognize the Song";
 "Couldn't Save" = "Couldn't Save";
 "Couldn't Update Playlist" = "Couldn't Update Playlist";
 "Couldn't change the cover on YouTube Music." = "Couldn't change the cover on YouTube Music.";
@@ -240,6 +246,7 @@
 "Higher" = "Higher";
 "Hip-Hop" = "Hip-Hop";
 "History" = "History";
+"Hold your device near the music. You can leave Trop while it listens." = "Hold your device near the music. You can leave Trop while it listens.";
 "Home" = "Home";
 "Home Feed" = "Home Feed";
 "Hour" = "Hour";
@@ -269,6 +276,8 @@
 "Links" = "Links";
 "Listen together" = "Listen together";
 "Listening" = "Listening";
+"Listening Stopped" = "Listening Stopped";
+"Listening…" = "Listening…";
 "Live performances" = "Live performances";
 "Loading album..." = "Loading album...";
 "Loading album…" = "Loading album…";
@@ -308,6 +317,8 @@
 "Medium" = "Medium";
 "Metadata & stream information" = "Metadata & stream information";
 "Metal" = "Metal";
+"Microphone Access Is Off" = "Microphone Access Is Off";
+"Microphone on" = "Microphone on";
 "Minimum Duration" = "Minimum Duration";
 "Minimum Track Duration" = "Minimum Track Duration";
 "Minute" = "Minute";
@@ -320,6 +331,7 @@
 "More like “%@”" = "More like “%@”";
 "More options" = "More options";
 "Most Relevant" = "Most Relevant";
+"Move closer to the music and try again." = "Move closer to the music and try again.";
 "Music videos" = "Music videos";
 "My Top 100" = "My Top 100";
 "Name (A–Z)" = "Name (A–Z)";
@@ -338,6 +350,8 @@
 "Next" = "Next";
 "No Downloads Yet" = "No Downloads Yet";
 "No History" = "No History";
+"No Internet Connection" = "No Internet Connection";
+"No Match Found" = "No Match Found";
 "No Playlists" = "No Playlists";
 "No Recent Searches" = "No Recent Searches";
 "No Results" = "No Results";
@@ -366,7 +380,9 @@
 "Off" = "Off";
 "Online" = "Online";
 "Open %@ on any device, sign in to your Google account, and enter this code." = "Open %@ on any device, sign in to your Google account, and enter this code.";
+"Open Settings" = "Open Settings";
 "Open Sign-In Page" = "Open Sign-In Page";
+"Open in Trop" = "Open in Trop";
 "Options" = "Options";
 "Organize" = "Organize";
 "Organize…" = "Organize…";
@@ -382,8 +398,11 @@
 "Play" = "Play";
 "Play All" = "Play All";
 "Play Next" = "Play Next";
+"Play Song" = "Play Song";
 "Play all" = "Play all";
 "Play episodes from the top" = "Play episodes from the top";
+"Play it out loud, not in headphones." = "Play it out loud, not in headphones.";
+"Play the song out loud." = "Play the song out loud.";
 "Playback & Offline" = "Playback & Offline";
 "Playback Speed" = "Playback Speed";
 "Played" = "Played";
@@ -416,6 +435,7 @@
 "Recently Added" = "Recently Added";
 "Recently Played" = "Recently Played";
 "Recently searched" = "Recently searched";
+"Recognize Song" = "Recognize Song";
 "Refetch" = "Refetch";
 "Region" = "Region";
 "Relax" = "Relax";
@@ -474,6 +494,7 @@
 "Show Hidden Playlists" = "Show Hidden Playlists";
 "Show Interval Indicator" = "Show Interval Indicator";
 "Show Quick Picks" = "Show Quick Picks";
+"Show Search Results" = "Show Search Results";
 "Show more replies" = "Show more replies";
 "Shows a progress ring during long instrumental gaps" = "Shows a progress ring during long instrumental gaps";
 "Shuffle" = "Shuffle";
@@ -499,6 +520,7 @@
 "Smart Transitions" = "Smart Transitions";
 "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set." = "Smart Transitions skips silence and fits each fade to how the songs end and start, up to the length you set.";
 "Solid" = "Solid";
+"Something went wrong. Try again." = "Something went wrong. Try again.";
 "Song options" = "Song options";
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";
 "Songs" = "Songs";
@@ -558,12 +580,14 @@
 "This action cannot be undone." = "This action cannot be undone.";
 "This can't be undone." = "This can't be undone.";
 "This comment can't be edited." = "This comment can't be edited.";
+"This exact song wasn't found on YouTube Music." = "This exact song wasn't found on YouTube Music.";
 "This permanently deletes all offline tracks from your device." = "This permanently deletes all offline tracks from your device.";
 "This song could not be found in the playlist." = "This song could not be found in the playlist.";
 "This song is already in your YouTube Music uploads." = "This song is already in your YouTube Music uploads.";
 "This week" = "This week";
 "Title" = "Title";
 "Today" = "Today";
+"Too Many Tries" = "Too Many Tries";
 "Top" = "Top";
 "Top & newest from YouTube" = "Top & newest from YouTube";
 "Top 100" = "Top 100";
@@ -613,6 +637,7 @@
 "Views" = "Views";
 "Violent or repulsive content" = "Violent or repulsive content";
 "Vocal" = "Vocal";
+"Wait a minute, then try again." = "Wait a minute, then try again.";
 "Waiting for You" = "Waiting for You";
 "Waiting for login…" = "Waiting for login…";
 "Watching" = "Watching";

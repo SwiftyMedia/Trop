@@ -130,15 +130,22 @@ enum SearchParser {
         let isExplicit = YouTubeMusicItemParser.isExplicit(cardShelf)
 
         if let watch = nav?["watchEndpoint"], let videoId = watch["videoId"]?.string {
+            // "Song • Artist • 3:22", with the type in the app's language
+            let subtitle = Array(cardShelf.at("subtitle", "runs").elements)
+            let parts = subtitle.split { $0["text"]?.string?.trimmingCharacters(in: .whitespaces) == "•" }
+            let credits = parts.count > 1 ? ArtistCredits.parse(runs: parts[1]) : []
             return .song(SongItem(
                 videoId: videoId,
                 title: title,
-                artists: [],
+                artists: credits.map { YTArtist(name: $0.name, id: $0.browseId) },
                 album: nil,
-                duration: 0,
+                duration: subtitle.last?["text"]?.string.flatMap(DurationFormat.parseClock) ?? 0,
                 thumbnailUrl: thumbnailUrl,
                 isExplicit: isExplicit,
-                playlistId: watch["playlistId"]?.string
+                playlistId: watch["playlistId"]?.string,
+                musicVideoType: watch.at(
+                    "watchEndpointMusicSupportedConfigs", "watchEndpointMusicConfig", "musicVideoType"
+                )?.string
             ))
         }
 

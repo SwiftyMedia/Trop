@@ -147,12 +147,7 @@ struct HistoryScreenView: View {
                             .listRowBackground(Color.clear)
                     }
                 } header: {
-                    Text(LocalizedStringKey(section.title))
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primary)
-                        .textCase(nil)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HistoryDayHeader(title: section.title)
                 }
             }
         }
@@ -179,7 +174,7 @@ struct HistoryScreenView: View {
         } else {
             SongRowView(song: song, onTap: {
                 PlaybackQueue.play(song, in: allDisplayableSongs, log: Log.historyView, context: "History play")
-            })
+            }, onNavigate: { AppRouter.shared.open($0) })
             .selectionRowFrame(entry.event)
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 Button(role: .destructive) {
@@ -224,18 +219,13 @@ struct HistoryScreenView: View {
                     ForEach(section.songs, id: \.videoId) { song in
                         SongRowView(song: song, onTap: {
                             PlaybackQueue.play(song, in: section.songs, log: Log.historyView, context: "History play")
-                        })
+                        }, onNavigate: { AppRouter.shared.open($0) })
                         .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
                     }
                 } header: {
-                    Text(LocalizedStringKey(section.title))
-                        .font(.title3)
-                        .fontWeight(.bold)
-                        .foregroundColor(.primary)
-                        .textCase(nil)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    HistoryDayHeader(title: section.title)
                 }
             }
         }
@@ -243,4 +233,17 @@ struct HistoryScreenView: View {
         .miniPlayerTracksScroll()
     }
 
+}
+
+struct HistoryDayHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(LocalizedStringKey(title))
+            .font(.title3)
+            .fontWeight(.bold)
+            .foregroundColor(.primary)
+            .textCase(nil)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
 }

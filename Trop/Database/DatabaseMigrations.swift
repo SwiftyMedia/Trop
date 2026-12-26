@@ -325,4 +325,16 @@ enum DatabaseMigrations {
         try db.drop(table: "notification_item")
         try db.drop(table: "known_release")
     }
+
+    static let v12: (Database) throws -> Void = logged("v12") { db in
+        // Songs recognized nearby; `song` is the YouTube Music song as JSON
+        try db.create(table: "recognized_song") { t in
+            t.column("title", .text).notNull()
+            t.column("artist", .text).notNull()
+            t.column("cover_url", .text)
+            t.column("song", .text)
+            t.column("recognized_at", .datetime).notNull()
+            t.primaryKey(["title", "artist"])
+        }
+    }
 }

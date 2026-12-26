@@ -5,7 +5,6 @@
 // Created by 686udjie on 30/06/2026.
 //
 
-import Combine
 import Foundation
 import GRDB
 
@@ -80,6 +79,7 @@ actor DatabaseService {
         migrator.registerMigration("v9", migrate: DatabaseMigrations.v9)
         migrator.registerMigration("v10", migrate: DatabaseMigrations.v10)
         migrator.registerMigration("v11", migrate: DatabaseMigrations.v11)
+        migrator.registerMigration("v12", migrate: DatabaseMigrations.v12)
     }
 }
 
@@ -434,29 +434,10 @@ extension DatabaseService {
 // MARK: Reactive Observation
 
 extension DatabaseService {
-    func observeAll<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type) -> AnyPublisher<[T], Error> {
-        guard let dbPool else {
-            return Fail(error: DatabaseError.unavailable).eraseToAnyPublisher()
-        }
-        return ValueObservation
-            .tracking { db in try type.fetchAll(db) }
-            .publisher(in: dbPool, scheduling: .async(onQueue: .main))
-            .eraseToAnyPublisher()
-    }
-
-    func observeAll<T: FetchableRecord & TableRecord & Sendable>(
-        _ type: T.Type,
-        sql: String,
-        arguments: StatementArguments = [])
-        -> AnyPublisher<[T], Error>
-    {
-        guard let dbPool else {
-            return Fail(error: DatabaseError.unavailable).eraseToAnyPublisher()
-        }
-        return ValueObservation
-            .tracking { db in try type.fetchAll(db, sql: sql, arguments: arguments) }
-            .publisher(in: dbPool, scheduling: .async(onQueue: .main))
-            .eraseToAnyPublisher()
+    func observeAll<T: FetchableRecord & TableRecord & Sendable>(_ type: T.Type, sql: String) throws -> AsyncValueObservation<[T]> {
+        try ValueObservation
+            .tracking { db in try type.fetchAll(db, sql: sql) }
+            .values(in: pool())
     }
 }
 

@@ -335,6 +335,16 @@ actor PersonalizationService {
         return (resultSongs, clampedIndex)
     }
 
+    /// The song's album, as history and saved songs don't link to it; nil for videos
+    func fetchAlbum(videoId: String) async throws -> (id: String, title: String?)? {
+        let panel = try extractPlaylistPanel(from: await innerTube.nextNode(videoId: videoId))
+        let byline = panel.contents.first?.at("playlistPanelVideoRenderer", "longBylineText", "runs")
+        for run in byline.elements {
+            if let id = run.browseId, id.hasPrefix("MPREb_") { return (id, run["text"]?.string) }
+        }
+        return nil
+    }
+
     private struct PlaylistPanel { let contents: [JSONNode] }
 
     private func extractPlaylistPanel(from page: JSONNode) throws -> PlaylistPanel {

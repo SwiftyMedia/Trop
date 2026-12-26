@@ -27,11 +27,30 @@ struct SongRecognitionView: View {
                     ToolbarItem(placement: .cancellationAction) {
                         SheetCloseButton { dismiss() }
                     }
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink {
+                            recognizedSongs
+                        } label: {
+                            Image(systemName: "clock.arrow.circlepath")
+                        }
+                        .accessibilityLabel("Recognized Songs")
+                    }
                 }
         }
         .appSheetChrome()
         .task(id: attempt) { await recognizer.run() }
         .onDisappear { recognizer.cancel() }
+    }
+
+    private var recognizedSongs: some View {
+        RecognizedSongsView(
+            onLeave: {
+                // Gives the sound back first, so the song from the list isn't replaced by the one that was paused
+                recognizer.cancel()
+                dismiss()
+            },
+            onSearch: onSearch
+        )
     }
 
     @ViewBuilder

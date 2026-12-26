@@ -656,5 +656,8 @@
   "Can't Hear Any Music": "听不到音乐",
   "Play it out loud, not in headphones.": "请外放播放，不要使用耳机。",
   "Microphone on": "麦克风已开启",
-  "Open in Trop": "在 Trop 中打开"
+  "Open in Trop": "在 Trop 中打开",
+  "Recognized Songs": "识别过的歌曲",
+  "No Recognized Songs": "没有识别过的歌曲",
+  "Songs you recognize will appear here.": "你识别的歌曲会显示在这里。"
 }

@@ -354,6 +354,7 @@
 "No Match Found" = "No Match Found";
 "No Playlists" = "No Playlists";
 "No Recent Searches" = "No Recent Searches";
+"No Recognized Songs" = "No Recognized Songs";
 "No Results" = "No Results";
 "No Uploads Yet" = "No Uploads Yet";
 "No album data" = "No album data";
@@ -436,6 +437,7 @@
 "Recently Played" = "Recently Played";
 "Recently searched" = "Recently searched";
 "Recognize Song" = "Recognize Song";
+"Recognized Songs" = "Recognized Songs";
 "Refetch" = "Refetch";
 "Region" = "Region";
 "Relax" = "Relax";
@@ -526,6 +528,7 @@
 "Songs" = "Songs";
 "Songs you like will appear here" = "Songs you like will appear here";
 "Songs you play will appear here." = "Songs you play will appear here.";
+"Songs you recognize will appear here." = "Songs you recognize will appear here.";
 "Sort" = "Sort";
 "Sort By" = "Sort By";
 "Sort results" = "Sort results";

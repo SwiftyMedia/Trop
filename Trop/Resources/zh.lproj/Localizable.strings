@@ -354,6 +354,7 @@
 "No Match Found" = "未找到匹配的歌曲";
 "No Playlists" = "没有播放列表";
 "No Recent Searches" = "没有最近搜索";
+"No Recognized Songs" = "没有识别过的歌曲";
 "No Results" = "没有结果";
 "No Uploads Yet" = "还没有上传内容";
 "No album data" = "无专辑数据";
@@ -436,6 +437,7 @@
 "Recently Played" = "最近播放";
 "Recently searched" = "最近搜索";
 "Recognize Song" = "识别歌曲";
+"Recognized Songs" = "识别过的歌曲";
 "Refetch" = "重新获取";
 "Region" = "地区";
 "Relax" = "放松";
@@ -526,6 +528,7 @@
 "Songs" = "歌曲";
 "Songs you like will appear here" = "你喜欢的歌曲会显示在这里";
 "Songs you play will appear here." = "你播放的歌曲会显示在这里。";
+"Songs you recognize will appear here." = "你识别的歌曲会显示在这里。";
 "Sort" = "排序";
 "Sort By" = "排序方式";
 "Sort results" = "排序结果";

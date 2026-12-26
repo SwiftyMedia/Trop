@@ -57,7 +57,10 @@ final class SongRecognizer {
         if let song = await listen() {
             phase = .matched(song, .searching)
             async let shown: Void = status.finish(with: song)
-            phase = .matched(song, await SongMatcher.find(song).map(Lookup.found) ?? .unclear)
+            // In its own task, as the song is also saved when the sheet closes during the lookup
+            let match = await Task { await SongMatcher.find(song) }.value
+            phase = .matched(song, match.map(Lookup.found) ?? .unclear)
+            await save(song, match)
             await shown
         } else if !Task.isCancelled {
             await status.finish(with: phase.title)
@@ -68,6 +71,21 @@ final class SongRecognizer {
     func cancel() {
         stopMicrophone()
         status.clear()
+    }
+
+    private func save(_ song: RecognizedSong, _ match: SongMatcher.Match?) async {
+        let entry = RecognizedSongEntry(
+            title: song.title,
+            artist: song.artist,
+            coverUrl: song.coverUrl,
+            song: match?.song,
+            recognizedAt: .now
+        )
+        do {
+            try await DatabaseService.shared.insertOrReplace(entry)
+        } catch {
+            Log.recognition.error("Saving the recognized song failed: \(error)")
+        }
     }
 
     // MARK: - Listening

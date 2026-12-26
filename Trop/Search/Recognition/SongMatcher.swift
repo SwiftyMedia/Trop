@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import SwiftyTube
 
 /// Finds the song Shazam named on YouTube Music
 enum SongMatcher {
@@ -16,19 +17,27 @@ enum SongMatcher {
     }
 
     /// The same recording, else the closest version by the same artist, or nil when only other songs come up
-    @MainActor
     static func find(_ recognized: RecognizedSong) async -> Match? {
+        let closest = best(for: recognized, in: await results(for: recognized))
+        if closest?.isExact == true { return closest }
+        // The general results leave out some songs; anything less than exact here is often by another artist
+        let song = best(for: recognized, in: await results(for: recognized, params: YouTubeMusicSearchFilter.songs.searchParams()))
+        return song?.isExact == true ? song : closest
+    }
+
+    @MainActor
+    private static func results(for recognized: RecognizedSong, params: String? = nil) async -> [SongItem] {
         do {
-            let page = try await SearchService.shared.search(query: recognized.searchQuery)
+            // SearchService would cancel this when the user searches, and the other way around
+            let page = try await InnerTubeClient.tropShared.searchNode(query: recognized.searchQuery, params: params, client: .webRemix)
             let hideExplicit = SettingsStore.shared.hideExplicit
-            let songs = SearchParser.parseSearchResults(from: page).flatMap(\.items).compactMap { item -> SongItem? in
+            return SearchParser.parseSearchResults(from: page).flatMap(\.items).compactMap { item in
                 guard case .song(let song) = item, !(hideExplicit && song.isExplicit) else { return nil }
                 return song
             }
-            return best(for: recognized, in: songs)
         } catch {
-            if !Task.isCancelled { Log.recognition.error("Finding the song on YouTube Music failed: \(error)") }
-            return nil
+            Log.recognition.error("Finding the song on YouTube Music failed: \(error)")
+            return []
         }
     }
 
@@ -71,8 +80,8 @@ enum SongMatcher {
         let names = credit.replacingOccurrences(of: " - ", with: ",")
             .split { ",()[]".contains($0) }
             .flatMap { $0.description.plainWords.split { ["and", "x", "feat", "ft", "featuring", "with", "vs"].contains($0) } }
-        // Sorted, as family names come first on one service and last on the other
-        return Set((names + [credit.plainWords[...]]).map { $0.sorted().joined(separator: " ") }).subtracting([""])
+        // Sorted, as family names come first on one service and last on the other; unspaced, as "Kinoko Teikoku" can be one word
+        return Set((names + [credit.plainWords[...]]).flatMap { [$0.sorted().joined(separator: " "), $0.joined()] }).subtracting([""])
     }
 
     private static func areInTwoScripts(_ one: Set<String>, _ other: Set<String>) -> Bool {

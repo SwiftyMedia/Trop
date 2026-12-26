@@ -76,7 +76,7 @@ final class HistoryView {
             }
     }
 
-    private static func title(for day: Date) -> String {
+    static func title(for day: Date) -> String {
         let cal = Calendar.current
         if cal.isDateInToday(day) { return "Today" }
         if cal.isDateInYesterday(day) { return "Yesterday" }

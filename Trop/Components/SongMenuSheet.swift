@@ -29,6 +29,8 @@ struct SongMenuSheet: View {
     @State private var isResolvingArtist = false
     /// Played state when the song is a known podcast episode, else nil
     @State private var isEpisodePlayed: Bool?
+    /// Looked up when the song has no link to its album
+    @State private var album: (id: String, title: String?)?
 
     private var isLiked: Bool {
         likeStore.isLiked(videoId: song.videoId)
@@ -82,12 +84,12 @@ struct SongMenuSheet: View {
                         title: "View Artist",
                         subtitle: song.artistNamesDisplay
                     ) { handleViewArtist() }
-                    if let albumId = song.firstAlbumBrowseId {
+                    if let albumId = song.firstAlbumBrowseId ?? album?.id {
                         MenuDivider()
                         MenuRow(
                             icon: "record.circle",
                             title: "View Album",
-                            subtitle: song.album
+                            subtitle: song.album ?? album?.title
                         ) { navigate(.album(browseId: albumId)) }
                     }
                 }
@@ -185,6 +187,15 @@ struct SongMenuSheet: View {
                 isEpisodePlayed = played
             } else if song.musicVideoType == NowPlaying.podcastEpisodeType {
                 isEpisodePlayed = false
+            }
+        }
+        .task {
+            guard song.firstAlbumBrowseId == nil else { return }
+            do {
+                album = try await PersonalizationService.shared.fetchAlbum(videoId: song.videoId)
+            } catch {
+                // Closing the menu cancels the lookup
+                if !Task.isCancelled { Log.personalization.error("Finding the song's album failed: \(error)") }
             }
         }
     }

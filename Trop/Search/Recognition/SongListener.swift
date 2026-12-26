@@ -69,12 +69,13 @@ final class SongListener {
         }
     }
 
-    /// Waits until this much was recorded in all and returns the latest part; nil when cancelled or when a call took the microphone
+    /// Waits until this much was recorded in all and returns the latest part; nil when stopped, cancelled or when a call took the microphone
     func samples(seconds: Int) async -> [Float]? {
         var recorded = sound.count
         var lastSound = ContinuousClock.now
         while sound.count < seconds * ShazamFingerprint.sampleRate {
-            guard !Task.isCancelled, ContinuousClock.now - lastSound < .seconds(3) else { return nil }
+            // Restarting the engine after `stop()` would crash
+            guard Self.isOn, !Task.isCancelled, ContinuousClock.now - lastSound < .seconds(3) else { return nil }
             // Headphones or another app's sound can change the input, which stops the engine
             if !engine.isRunning, !restartEngine() { return nil }
             try? await Task.sleep(for: .milliseconds(100))

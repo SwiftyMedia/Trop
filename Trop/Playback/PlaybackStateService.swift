@@ -5,6 +5,7 @@
 // Created by 686udjie on 30/06/2026.
 //
 
+import Combine
 import Foundation
 import GRDB
 
@@ -14,7 +15,10 @@ actor PlaybackStateService {
 
     private let historyDurationThreshold: TimeInterval = 10
     private var currentVideoId: String?
-    private var playbackStartTime: Date?
+    /// Nil while paused, which doesn't count as listening
+    private var playingSince: Date?
+    private var playedBeforePause: TimeInterval = 0
+    private var elapsed: TimeInterval { playedBeforePause + (playingSince.map { Date().timeIntervalSince($0) } ?? 0) }
     private var isTracking = false
     /// Song whose current play is in the history already
     private var recordedVideoId: String?
@@ -22,13 +26,23 @@ actor PlaybackStateService {
     private var periodicCheckTask: Task<Void, Never>?
     private var bankedPlayTimeMs: Int64 = 0
 
-    private init() {}
+    private init() {
+        Task { await followPlayer() }
+    }
+
+    private func followPlayer() async {
+        for await state in await PlayerController.shared.playState.values {
+            playedBeforePause = elapsed
+            playingSince = state == .playing ? Date() : nil
+        }
+    }
 
     /// `continuesPlay` is for a song whose stream broke off, which doesn't count as a second play
     func startTracking(videoId: String, continuesPlay: Bool = false) {
         if !continuesPlay { recordedVideoId = nil }
         currentVideoId = videoId
-        playbackStartTime = Date()
+        playedBeforePause = 0
+        if playingSince != nil { playingSince = Date() }
         isTracking = true
         bankedPlayTimeMs = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
@@ -37,8 +51,8 @@ actor PlaybackStateService {
         periodicCheckTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(5))
-                guard let self, let start = await self.playbackStartTime, await self.isTracking else { return }
-                let elapsed = Date().timeIntervalSince(start)
+                guard let self, await self.isTracking else { return }
+                let elapsed = await self.elapsed
                 let current = await self.currentVideoId ?? ""
                 // Bank every 5s chunk so skipped tracks still count toward Top 100.
                 await self.bankPlayTime(videoId: current, elapsedMs: Int64(elapsed * 1000), minimumMs: 5_000)
@@ -53,12 +67,12 @@ actor PlaybackStateService {
         periodicCheckTask?.cancel()
         periodicCheckTask = nil
 
-        guard isTracking, let videoId = currentVideoId, let start = playbackStartTime else {
+        guard isTracking, let videoId = currentVideoId else {
             Log.playbackState.debug("stopTracking called but no active tracking")
             reset()
             return
         }
-        let elapsed = Date().timeIntervalSince(start)
+        let elapsed = self.elapsed
         Log.playbackState.debug("Stopped tracking videoId=\(videoId) totalElapsed=\(String(format: "%.1f", elapsed))s")
         defer { reset() }
 
@@ -115,7 +129,7 @@ actor PlaybackStateService {
                     inLibrary: nil,
                     libraryAddToken: "",
                     libraryRemoveToken: "",
-                    isEpisode: false,
+                    isEpisode: queueSong?.musicVideoType == NowPlaying.podcastEpisodeType,
                     isUploaded: false,
                     isVideo: false,
                     createDate: Date(),
@@ -179,7 +193,6 @@ actor PlaybackStateService {
 
     private func reset() {
         currentVideoId = nil
-        playbackStartTime = nil
         isTracking = false
         bankedPlayTimeMs = 0
     }

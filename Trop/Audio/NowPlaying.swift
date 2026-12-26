@@ -480,7 +480,7 @@ final class NowPlaying {
         }
     }
 
-    static let podcastEpisodeType = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
+    nonisolated static let podcastEpisodeType = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
 
     /// Long tracks and episodes save their position and count as played at the end
     private var tracksEpisodeProgress: Bool {

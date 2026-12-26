@@ -399,6 +399,31 @@ extension DatabaseService {
         }
     }
 
+    func fetchMostPlayed(since date: Date) async throws -> [SongEntity] {
+        try await fetchPlayedSongs("AND event.timestamp >= ? GROUP BY song.id", date: date)
+    }
+
+    /// Songs last played before `date`, leaving out those heard once and never liked
+    func fetchNotPlayed(since date: Date) async throws -> [SongEntity] {
+        try await fetchPlayedSongs("""
+            GROUP BY song.id HAVING MAX(event.timestamp) < ?
+            AND (COUNT(*) > 1 OR song.liked)
+            """, date: date)
+    }
+
+    /// Most played first, without podcast episodes and songs whose name was never found
+    private func fetchPlayedSongs(_ condition: String, date: Date) async throws -> [SongEntity] {
+        try await pool().read { db in
+            try SongEntity.fetchAll(db, sql: """
+                SELECT song.* FROM song JOIN event ON event.song_id = song.id
+                WHERE song.title NOT IN ('', song.id) AND NOT song.is_episode AND song.id NOT IN (SELECT id FROM episode)
+                \(condition)
+                ORDER BY COUNT(*) DESC, song.total_play_time DESC
+                LIMIT 50
+                """, arguments: [date])
+        }
+    }
+
     func orphanSongIds() async throws -> [String] {
         try await pool().read { db in
             try String.fetchAll(db, sql: "SELECT DISTINCT song_id FROM event WHERE song_id NOT IN (SELECT id FROM song)")

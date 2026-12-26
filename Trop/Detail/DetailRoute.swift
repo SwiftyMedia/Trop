@@ -72,12 +72,14 @@ enum AutoPlaylistRoute: Hashable {
     case likedSongs
     case topSongs(limit: Int)
     case uploaded
+    case smart(SmartPlaylist)
 
     var title: String {
         switch self {
         case .likedSongs: "Liked Songs"
         case .topSongs(let limit): "My Top \(limit)"
         case .uploaded: "Uploaded"
+        case .smart(let playlist): playlist.title
         }
     }
 }
@@ -91,7 +93,9 @@ enum YTItemRouter {
         case .song, .episode: return nil
         case .album(let a): return .album(browseId: a.browseId)
         case .artist(let a): return .artist(browseId: a.browseId)
-        case .playlist(let p): return .playlist(playlistId: p.id, title: p.title)
+        case .playlist(let p):
+            if let smart = SmartPlaylist(rawValue: p.id) { return .autoPlaylist(.smart(smart)) }
+            return .playlist(playlistId: p.id, title: p.title)
         case .podcast(let p): return .podcast(browseId: p.browseId)
         }
     }

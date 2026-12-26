@@ -172,6 +172,7 @@ final class PlaylistDetailViewModel {
         do {
             let entities: [SongEntity]
             let title = route.title
+            var details: String?
             switch route {
             case .likedSongs:
                 entities = try await DatabaseService.shared.fetchAllLikedSongs(sort: autoSongSort)
@@ -184,6 +185,9 @@ final class PlaylistDetailViewModel {
                 } else {
                     entities = try await DatabaseService.shared.fetchTopSongs(limit: limit, from: autoTopPeriod.dateFrom, to: Date())
                 }
+            case .smart(let playlist):
+                entities = try await playlist.fetchSongs()
+                details = playlist.details
             }
             var songs = entities.toSongItems()
 
@@ -214,7 +218,7 @@ final class PlaylistDetailViewModel {
                 authorName: nil,
                 authorBrowseId: nil,
                 authorAvatarUrl: nil,
-                descriptionText: nil,
+                descriptionText: details,
                 songCount: songs.count,
                 duration: totalDuration,
                 thumbnailUrl: nil,
@@ -441,7 +445,7 @@ struct PlaylistDetailView: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
 
-            if viewModel.autoRoute != nil {
+            if hasSortControls {
                 sortControls
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16))
                     .listRowBackground(Color.clear)
@@ -702,6 +706,13 @@ struct PlaylistDetailView: View {
         .frame(maxWidth: .infinity, alignment: .center)
     }
 
+    private var hasSortControls: Bool {
+        switch viewModel.autoRoute {
+        case .likedSongs, .topSongs, .uploaded: true
+        case .smart, nil: false
+        }
+    }
+
     @ViewBuilder
     private var sortControls: some View {
         HStack {
@@ -733,7 +744,7 @@ struct PlaylistDetailView: View {
                 .onChange(of: viewModel.autoTopPeriod) {
                     Task { await viewModel.load() }
                 }
-            case nil:
+            case .smart, nil:
                 EmptyView()
             }
         }

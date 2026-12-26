@@ -576,7 +576,8 @@ extension EpisodeItem {
             thumbnailUrl: thumbnailUrl,
             isExplicit: false,
             playlistId: nil,
-            likeStatus: nil
+            likeStatus: nil,
+            musicVideoType: NowPlaying.podcastEpisodeType
         )
     }
 }

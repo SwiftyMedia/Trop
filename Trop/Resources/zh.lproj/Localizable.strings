@@ -330,6 +330,7 @@
 "More" = "更多";
 "More like “%@”" = "更多类似“%@”";
 "More options" = "更多选项";
+"Most Played This Month" = "本月播放最多";
 "Most Relevant" = "最相关";
 "Move closer to the music and try again." = "请靠近音乐后重试。";
 "Music videos" = "音乐视频";
@@ -368,6 +369,7 @@
 "No songs found" = "未找到歌曲";
 "None" = "无";
 "Normal" = "正常";
+"Not Played in a While" = "许久未播放";
 "Not available while casting" = "投射时不可用";
 "Not logged in" = "未登录";
 "Nothing Blocked" = "没有屏蔽内容";
@@ -527,6 +529,7 @@
 "Song title — e.g. Adele - Hello" = "歌曲名称 — 例如 Adele - Hello";
 "Songs" = "歌曲";
 "Songs you like will appear here" = "你喜欢的歌曲会显示在这里";
+"Songs you liked or replayed, but haven't played in two weeks" = "你喜欢或多次播放过，但最近两周没有播放的歌曲";
 "Songs you play will appear here." = "你播放的歌曲会显示在这里。";
 "Songs you recognize will appear here." = "你识别的歌曲会显示在这里。";
 "Sort" = "排序";
@@ -578,6 +581,7 @@
 "The playlists inside move back to your library." = "其中的播放列表将移回你的资料库。";
 "The selected file is empty or its size is unavailable." = "所选文件为空或无法获取其大小。";
 "The selected image could not be read." = "无法读取所选图片。";
+"The songs you played most since the start of the month" = "本月初以来你播放最多的歌曲";
 "Theme" = "主题";
 "Theme Mode" = "主题模式";
 "This action cannot be undone." = "此操作无法撤销。";

@@ -330,6 +330,7 @@
 "More" = "More";
 "More like “%@”" = "More like “%@”";
 "More options" = "More options";
+"Most Played This Month" = "Most Played This Month";
 "Most Relevant" = "Most Relevant";
 "Move closer to the music and try again." = "Move closer to the music and try again.";
 "Music videos" = "Music videos";
@@ -368,6 +369,7 @@
 "No songs found" = "No songs found";
 "None" = "None";
 "Normal" = "Normal";
+"Not Played in a While" = "Not Played in a While";
 "Not available while casting" = "Not available while casting";
 "Not logged in" = "Not logged in";
 "Nothing Blocked" = "Nothing Blocked";
@@ -527,6 +529,7 @@
 "Song title — e.g. Adele - Hello" = "Song title — e.g. Adele - Hello";
 "Songs" = "Songs";
 "Songs you like will appear here" = "Songs you like will appear here";
+"Songs you liked or replayed, but haven't played in two weeks" = "Songs you liked or replayed, but haven't played in two weeks";
 "Songs you play will appear here." = "Songs you play will appear here.";
 "Songs you recognize will appear here." = "Songs you recognize will appear here.";
 "Sort" = "Sort";
@@ -578,6 +581,7 @@
 "The playlists inside move back to your library." = "The playlists inside move back to your library.";
 "The selected file is empty or its size is unavailable." = "The selected file is empty or its size is unavailable.";
 "The selected image could not be read." = "The selected image could not be read.";
+"The songs you played most since the start of the month" = "The songs you played most since the start of the month";
 "Theme" = "Theme";
 "Theme Mode" = "Theme Mode";
 "This action cannot be undone." = "This action cannot be undone.";

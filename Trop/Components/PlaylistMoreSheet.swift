@@ -20,16 +20,17 @@ struct PlaylistMoreSheet: View {
     var body: some View {
         SheetChrome {
             MenuCard {
-                MenuRow(
-                    icon: "pencil",
-                    title: "Edit",
-                    subtitle: "Edit playlist"
-                ) {
-                    editedName = playlist.title
-                    showEditAlert = true
-                }
-                MenuDivider()
+                // Built-in playlists only exist in Trop
                 if !playlist.playlistId.isEmpty {
+                    MenuRow(
+                        icon: "pencil",
+                        title: "Edit",
+                        subtitle: "Edit playlist"
+                    ) {
+                        editedName = playlist.title
+                        showEditAlert = true
+                    }
+                    MenuDivider()
                     MenuRow(
                         icon: "folder",
                         title: "Organize",
@@ -76,15 +77,17 @@ struct PlaylistMoreSheet: View {
                     dismiss()
                 }
                 MenuDivider()
-                MenuRow(
-                    icon: "square.and.arrow.up",
-                    title: "Share",
-                    subtitle: "Share this playlist with others"
-                ) {
-                    share()
-                    dismiss()
+                if !playlist.playlistId.isEmpty {
+                    MenuRow(
+                        icon: "square.and.arrow.up",
+                        title: "Share",
+                        subtitle: "Share this playlist with others"
+                    ) {
+                        share()
+                        dismiss()
+                    }
+                    MenuDivider()
                 }
-                MenuDivider()
                 MenuRow(
                     icon: "trash",
                     title: "Delete",

@@ -73,6 +73,8 @@ final class HomeViewModel {
 
     init() {
         hideExplicit = SettingsStore.shared.hideExplicit
+        // The suggested playlist's day may be over when Trop is reopened
+        let mergeTriggers = [.blockListDidChange, UIApplication.willEnterForegroundNotification]
         cleanup.observers = [
             NotificationCenter.default.addObserver(
                 forName: .personalizationDataUpdated,
@@ -80,15 +82,12 @@ final class HomeViewModel {
                 queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in await self?.reloadLibraryShelves() }
-            },
-            NotificationCenter.default.addObserver(
-                forName: .blockListDidChange,
-                object: nil,
-                queue: .main
-            ) { [weak self] _ in
+            }
+        ] + mergeTriggers.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.mergeSections() }
             }
-        ]
+        }
     }
 
     /// Re-reads the library's shelves once missing song details were filled in
@@ -257,7 +256,7 @@ final class HomeViewModel {
         mergeSections()
     }
 
-    /// Daily Discover needs only local likes; playlists and artists are empty when signed out
+    /// Daily Discover and suggested playlists need no account; the other playlists and artists are empty when signed out
     private func buildShelf(_ kind: PersonalShelf) async -> [HomeSection] {
         let settings = SettingsStore.shared
         switch kind {
@@ -272,7 +271,9 @@ final class HomeViewModel {
         case .dailyDiscover:
             return [await personalization.buildDailyDiscover()]
         case .playlists:
-            return [await personalization.buildAccountPlaylists()]
+            let suggestion = await SmartPlaylist.suggestion()
+            let playlists = await personalization.buildAccountPlaylists().items
+            return [.accountPlaylists(items: [suggestion].compactMap(\.self) + playlists)]
         case .artists:
             return await personalization.buildArtistSections()
         }
@@ -412,8 +413,9 @@ final class HomeViewModel {
         return existing.items.count >= candidate.items.count
     }
 
-    /// False for hidden explicit items and for songs, episodes and artist cards on the local block list
+    /// False for hidden explicit items, a suggested playlist whose day is over, and songs, episodes and artist cards on the local block list
     private func isShown(_ item: YTItem) -> Bool {
+        if case .playlist(let p) = item, let smart = SmartPlaylist(rawValue: p.id) { return smart == .today }
         if hideExplicit && item.isExplicit { return false }
         let blockList = BlockList.shared
         guard !blockList.isEmpty else { return true }

@@ -21,13 +21,9 @@ struct OnsetEnvelope: Sendable {
     private static let log2Window = 9
     private static let windowLength = 1 << log2Window
     private static let bandCount = 40
-    /// Upper edge of the band used to tell strong beats from weak ones
-    private static let lowBandLimit: Double = 1500
 
     /// Zero mean, unit standard deviation
     let strengths: [Float]
-    /// Power below 1.5 kHz in each frame
-    let lowPowers: [Float]
 
     init?(samples: ArraySlice<Float>) {
         let length = Self.windowLength
@@ -39,9 +35,7 @@ struct OnsetEnvelope: Sendable {
         let window = vDSP.window(ofType: Float.self, usingSequence: .hanningDenormalized, count: length, isHalfWindow: false)
         let filters = Self.melFilters()
         let binCount = length / 2
-        let lowBinCount = Int(Self.lowBandLimit / Self.sampleRate * Double(length))
         var bands = [Float](repeating: 0, count: frameCount * Self.bandCount)
-        var lowPowers = [Float](repeating: 0, count: frameCount)
         var real = [Float](repeating: 0, count: binCount)
         var imaginary = [Float](repeating: 0, count: binCount)
 
@@ -49,7 +43,6 @@ struct OnsetEnvelope: Sendable {
             let first = samples.startIndex + frame * Self.hopLength
             let windowed = vDSP.multiply(samples[first..<(first + length)], window)
             let powers = Self.powerSpectrum(of: windowed, fft: fft, real: &real, imaginary: &imaginary)
-            lowPowers[frame] = vDSP.sum(powers[0..<lowBinCount])
             for (band, filter) in filters.enumerated() {
                 let bins = filter.firstBin..<(filter.firstBin + filter.weights.count)
                 bands[frame * Self.bandCount + band] = vDSP.dot(powers[bins], filter.weights)
@@ -57,7 +50,6 @@ struct OnsetEnvelope: Sendable {
         }
         guard let strengths = Self.strengths(ofBands: bands, frameCount: frameCount) else { return nil }
         self.strengths = strengths
-        self.lowPowers = lowPowers
     }
 
     // MARK: - Spectrum

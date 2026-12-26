@@ -16,18 +16,20 @@ actor PlaybackStateService {
     private var currentVideoId: String?
     private var playbackStartTime: Date?
     private var isTracking = false
-    private var hasRecordedPlayback = false
+    /// Song whose current play is in the history already
+    private var recordedVideoId: String?
+    private var hasRecordedPlayback: Bool { recordedVideoId != nil && recordedVideoId == currentVideoId }
     private var periodicCheckTask: Task<Void, Never>?
     private var bankedPlayTimeMs: Int64 = 0
 
     private init() {}
 
-    /// `resumedAt` is where a song whose stream broke off continues, so it doesn't count as a second play
-    func startTracking(videoId: String, resumedAt: TimeInterval = 0) {
+    /// `continuesPlay` is for a song whose stream broke off, which doesn't count as a second play
+    func startTracking(videoId: String, continuesPlay: Bool = false) {
+        if !continuesPlay { recordedVideoId = nil }
         currentVideoId = videoId
         playbackStartTime = Date()
         isTracking = true
-        hasRecordedPlayback = resumedAt >= historyDurationThreshold
         bankedPlayTimeMs = 0
         Log.playbackState.debug("Started tracking videoId=\(videoId)")
 
@@ -72,7 +74,7 @@ actor PlaybackStateService {
     }
 
     private func firePlayback(videoId: String, playTimeMs: Int64) async {
-        hasRecordedPlayback = true
+        recordedVideoId = videoId
         await recordPlayback(videoId: videoId, playTimeMs: playTimeMs)
     }
 

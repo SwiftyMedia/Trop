@@ -18,6 +18,8 @@ final class TransitionAnalyzer {
         let videoId: String
         let edge: BeatGrid.Edge
         var time = 0
+        /// Whether SponsorBlock may have moved an opening past the song's intro
+        var skipsIntro = false
     }
 
     enum State {
@@ -41,7 +43,7 @@ final class TransitionAnalyzer {
 
     /// Analyses a song's first part, after any intro SponsorBlock skips, once
     func opening(of videoId: String) -> State {
-        analysis(for: Key(videoId: videoId, edge: .start)) {
+        analysis(for: Key(videoId: videoId, edge: .start, skipsIntro: SponsorBlock.isEnabled)) {
             SponsorBlockIntegration.shared.warm(for: videoId)
             let start = await SponsorBlockIntegration.shared.preloadedStartOffset(for: videoId)
             do {
@@ -66,21 +68,10 @@ final class TransitionAnalyzer {
         if states.count > 16 { states.removeAll() }
         states[key] = .running
         Task { [weak self] in
-            let started = Date()
             let state = await run()
             self?.states[key] = state
-            let seconds = String(format: "%.1f", Date().timeIntervalSince(started))
-            Log.crossfade.info("Analysed \(key.edge) of \(key.videoId) in \(seconds)s: \(Self.summary(of: state))")
         }
         return .running
-    }
-
-    private static func summary(of state: State) -> String {
-        guard case .finished(let analysis) = state else { return "live" }
-        guard let analysis else { return "unreadable or silent" }
-        return analysis.beats.map {
-            String(format: "%.1f BPM, clarity %.2f, jitter %.3f", $0.tempo, $0.clarity, $0.jitter)
-        } ?? "no beat"
     }
 
     private nonisolated static func analyze(

@@ -13,8 +13,8 @@ struct BeatGrid: Sendable {
     let period: TimeInterval
     /// Song time of beat 0
     let anchor: TimeInterval
-    /// Power around each found beat, by beat number, to tell strong beats from weak ones
-    private let powers: [Int: Double]
+    /// Onset strength at each found beat, from beat 0 on
+    private let strengths: [Double]
     /// Share of the onset pattern that repeats one beat later, 0…1
     let clarity: Double
     /// RMS distance of the found beats from the grid, in beats
@@ -28,8 +28,12 @@ struct BeatGrid: Sendable {
 
     func time(ofBeat index: Int) -> TimeInterval { anchor + Double(index) * period }
 
-    /// Power of the beat closest to `time`
-    func power(near time: TimeInterval) -> Double { powers[Int(((time - anchor) / period).rounded())] ?? 0 }
+    /// Average onset strength of the found beats that are a multiple of `cycle` away from beat `index`
+    func strength(ofBeat index: Int, inCycleOf cycle: Int) -> Double {
+        let first = (index % cycle + cycle) % cycle
+        let matching = stride(from: first, to: strengths.count, by: cycle).map { strengths[$0] }
+        return matching.isEmpty ? 0 : max(0, matching.reduce(0, +) / Double(matching.count))
+    }
 
     /// Which end of the excerpt the transition touches; the grid is fitted to the beats nearest to it
     enum Edge { case start, end }
@@ -77,7 +81,7 @@ extension BeatGrid {
         anchor = startTime + OnsetEnvelope.firstFrameTime + intercept * OnsetEnvelope.hop
         jitter = (squaredError / count).squareRoot() / slope
         self.clarity = clarity
-        powers = Self.powers(of: onsets, slope: slope, intercept: intercept)
+        strengths = near.map { Double(onsets.strengths[$0]) }
     }
 
     /// Beat spacing in frames: the autocorrelation peak, weighted towards tempos people tap (eq. 5–8)
@@ -137,19 +141,5 @@ extension BeatGrid {
             frame = previous[frame]
         }
         return beats.reversed()
-    }
-
-    /// Low-band power within 50 ms of each beat, as in Ishizaki et al. (2009), §5.3.2
-    private static func powers(of onsets: OnsetEnvelope, slope: Double, intercept: Double) -> [Int: Double] {
-        let reach = Int(0.05 / OnsetEnvelope.hop)
-        let frames = onsets.lowPowers.indices
-        let first = Int((-intercept / slope).rounded(.up))
-        let last = Int((Double(frames.count - 1) - intercept) / slope)
-        guard first <= last else { return [:] }
-        return (first...last).reduce(into: [:]) { powers, beat in
-            let center = Int((intercept + Double(beat) * slope).rounded())
-            let window = max(0, center - reach)...min(frames.count - 1, center + reach)
-            powers[beat] = Double(vDSP.mean(onsets.lowPowers[window]))
-        }
     }
 }

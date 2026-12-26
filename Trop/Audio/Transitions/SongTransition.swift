@@ -11,7 +11,6 @@ import Foundation
 struct SongTransition: Sendable {
     /// Shortest fade the crossfade setting offers
     static let shortestOverlap: TimeInterval = 1
-    private static let beatsPerBar = 4
     /// Length of the outgoing song's change to the incoming one's tempo, as in Ishizaki et al. (2009)
     static let tempoGlide: TimeInterval = 5
 
@@ -25,6 +24,8 @@ struct SongTransition: Sendable {
     let outgoingSpeed: Double
     /// One beat of the outgoing song, when beats are matched
     let beatPeriod: TimeInterval?
+    /// Outgoing song's time after which the matched beats meet in the same way again
+    private let beatCycle: TimeInterval?
     private let outgoingLevel: LevelCurve
     private let incomingLevel: LevelCurve
 
@@ -39,31 +40,27 @@ struct SongTransition: Sendable {
 
         // With no reading of the ending, fade over the whole allowance as a plain crossfade does
         let audibleEnd = min(songEnd, ending?.end ?? songEnd)
-        let essentialEnd = min(audibleEnd, ending?.essentialEnd ?? audibleEnd)
-        let declineStart = min(audibleEnd, ending?.declineStart ?? audibleEnd - longest)
-        let quietIntro = opening?.quietLength ?? 0
+        let limits = OverlapLimits(
+            declineStart: min(audibleEnd, ending?.declineStart ?? audibleEnd - longest),
+            essentialEnd: min(audibleEnd, ending?.essentialEnd ?? audibleEnd),
+            audibleEnd: audibleEnd,
+            quietIntro: opening?.quietLength ?? 0,
+            longest: longest
+        )
 
-        let beats = matchesBeats ? BeatPair(outgoing: outgoing?.beats, incoming: incoming?.beats) : nil
+        var beats = matchesBeats ? BeatPair(outgoing: outgoing?.beats, incoming: incoming?.beats) : nil
+        let matched = beats.flatMap { limits.overlap(matching: $0, incomingStart: opening?.start ?? 0) }
+        if matched == nil { beats = nil }
+        let overlap = matched ?? limits.overlap
+        guard overlap.lowerBound > 0 else { return nil }
 
-        // The incoming song's quiet intro ends as the outgoing one starts to drop, so one of them is always full
-        var length = min(longest, max(Self.shortestOverlap, audibleEnd - declineStart + quietIntro))
-        if let beats {
-            // Songs in time with each other can overlap longer: as many whole bars as fit
-            let bar = beats.slowerPeriod * Double(Self.beatsPerBar)
-            length = max(length, (longest * beats.speed / bar).rounded(.down) * bar)
-        }
-        // A fade-out longer than the overlap is cut short, but only past its essential part
-        var start = min(max(declineStart - quietIntro, essentialEnd - length), audibleEnd - length)
-        if let beats {
-            start = beats.alignedStart(notAfter: start, length: length, incomingStart: opening?.start ?? 0)
-        }
-        guard start > 0 else { return nil }
-
-        self.start = start
-        end = start + length
+        start = overlap.lowerBound
+        end = overlap.upperBound
+        let length = end - start
         incomingStart = opening?.start
         outgoingSpeed = beats?.speed ?? 1
         beatPeriod = beats?.outgoing.period
+        beatCycle = beats?.cycle
         outgoingLevel = ending?.levels(from: start) ?? .full
         incomingLevel = opening?.levels(after: length / outgoingSpeed) ?? .full
     }
@@ -98,14 +95,9 @@ struct SongTransition: Sendable {
         (incomingStart ?? 0) + (time - start) / outgoingSpeed
     }
 
-    var summary: String {
-        String(format: "%.1f–%.1fs, next song from %.1fs, ", start, end, incomingStart ?? 0)
-            + (beatPeriod == nil ? "no beat match" : String(format: "beats matched at %.3f×", outgoingSpeed))
-    }
-
-    /// The same transition started late, on a later beat when beats are matched
+    /// The same transition started late, where the beats meet in the same way when they are matched
     func delayed(to time: TimeInterval) -> SongTransition? {
-        let delay = beatPeriod.map { (max(0, time - start) / $0).rounded(.up) * $0 } ?? max(0, time - start)
+        let delay = beatCycle.map { (max(0, time - start) / $0).rounded(.up) * $0 } ?? max(0, time - start)
         guard delay > 0 else { return self }
         guard start + delay < end else { return nil }
         return SongTransition(self, start: start + delay)
@@ -117,8 +109,56 @@ struct SongTransition: Sendable {
         incomingStart = other.incomingStart
         outgoingSpeed = other.outgoingSpeed
         beatPeriod = other.beatPeriod
+        beatCycle = other.beatCycle
         outgoingLevel = other.outgoingLevel
         incomingLevel = other.incomingLevel
+    }
+}
+
+// MARK: - Overlap
+
+/// What the overlap has to respect, in the outgoing song's time
+private struct OverlapLimits {
+    private static let beatsPerBar = 4
+
+    let declineStart: TimeInterval
+    let essentialEnd: TimeInterval
+    let audibleEnd: TimeInterval
+    let quietIntro: TimeInterval
+    /// In seconds of playback, unlike the rest
+    let longest: TimeInterval
+
+    var overlap: ClosedRange<TimeInterval> {
+        let length = length(atMost: longest)
+        let start = latestStart(length: length)
+        return start...start + length
+    }
+
+    /// nil when no beat lets the ending play out within `longest`
+    func overlap(matching beats: BeatPair, incomingStart: TimeInterval) -> ClosedRange<TimeInterval>? {
+        // At another speed the outgoing song gets through more or less of itself in the same time
+        let allowance = longest * beats.speed
+        // Songs in time with each other can overlap longer: as many whole bars as fit
+        let bar = beats.slowerPeriod * Double(Self.beatsPerBar)
+        var length = max(length(atMost: allowance), (allowance / bar).rounded(.down) * bar)
+        // Starting any earlier would cut the ending short, so leave room to move to a beat
+        let earliest = essentialEnd - allowance
+        if latestStart(length: length) - earliest < beats.cycle {
+            length = max(SongTransition.shortestOverlap, min(length, allowance - beats.cycle))
+        }
+        let window = earliest...max(earliest, latestStart(length: length))
+        guard let start = beats.alignedStart(in: window, incomingStart: incomingStart) else { return nil }
+        return start...max(start + length, essentialEnd)
+    }
+
+    /// The incoming song's quiet intro ends as the outgoing one starts to drop, so one of them is always full
+    private func length(atMost allowance: TimeInterval) -> TimeInterval {
+        min(allowance, max(SongTransition.shortestOverlap, audibleEnd - declineStart + quietIntro))
+    }
+
+    /// A fade-out longer than the overlap is cut short, but only past its essential part
+    private func latestStart(length: TimeInterval) -> TimeInterval {
+        min(max(declineStart - quietIntro, essentialEnd - length), audibleEnd - length)
     }
 }
 
@@ -148,24 +188,38 @@ private struct BeatPair {
     /// Beat of the song that counts slower, when one tempo is double the other; in the outgoing song's time
     var slowerPeriod: TimeInterval { max(outgoing.period, incoming.period * speed) }
 
-    /// Latest start at which the beats coincide, moved up to two beats earlier if that puts strong beats on strong
-    /// ones: the highest mean product of beat powers (Ishizaki et al., eq. 6)
-    func alignedStart(notAfter latest: TimeInterval, length: TimeInterval, incomingStart: TimeInterval) -> TimeInterval {
-        let firstBeat = incoming.time(ofBeat: Int(((incomingStart - incoming.anchor) / incoming.period).rounded(.up)))
-        let leadIn = (firstBeat - incomingStart) * speed
-        let lastBeat = Int(((latest + leadIn - outgoing.anchor) / outgoing.period).rounded(.down))
-        let beatCount = max(1, Int(length / slowerPeriod))
+    /// Strong and weak beats alternate, so the songs meet in the same way every two beats
+    var cycle: TimeInterval { 2 * slowerPeriod }
 
-        func score(_ beat: Int) -> Double {
-            (0..<beatCount).reduce(0 as Double) { sum, index in
-                let offset = Double(index) * slowerPeriod
-                let first = outgoing.power(near: outgoing.time(ofBeat: beat) + offset)
-                return sum + first * incoming.power(near: firstBeat + offset / speed)
+    /// Latest start in `window` at which the beats coincide, moved up to a cycle earlier if that puts strong onsets
+    /// on strong ones (after Ishizaki et al., eq. 6). Songs are often counted at double their tempo, so the beats of
+    /// one can also meet the halfway points of the other
+    func alignedStart(in window: ClosedRange<TimeInterval>, incomingStart: TimeInterval) -> TimeInterval? {
+        let outgoingStep = Int((slowerPeriod / outgoing.period).rounded())
+        let incomingStep = Int((slowerPeriod / (incoming.period * speed)).rounded())
+
+        /// How well the onsets agree when two beats meet, over a pattern of `length` slower beats
+        func agreement(_ outgoingBeat: Int, _ incomingBeat: Int, length: Int) -> Double {
+            (0..<length).reduce(0 as Double) { sum, index in
+                let first = outgoing.strength(ofBeat: outgoingBeat + index * outgoingStep, inCycleOf: length * outgoingStep)
+                let second = incoming.strength(ofBeat: incomingBeat + index * incomingStep, inCycleOf: length * incomingStep)
+                return sum + first * second
             }
         }
-        let candidates = (0..<Int((2 * slowerPeriod / outgoing.period).rounded())).map { lastBeat - $0 }
-        let best = candidates.max { score($0) < score($1) } ?? lastBeat
-        return outgoing.time(ofBeat: best) - leadIn
+        let firstBeat = Int(((incomingStart - incoming.anchor) / incoming.period).rounded(.up))
+        let candidates = (firstBeat..<(firstBeat + incomingStep)).flatMap { beat in
+            let leadIn = (incoming.time(ofBeat: beat) - incomingStart) * speed
+            let lastBeat = Int(((window.upperBound + leadIn - outgoing.anchor) / outgoing.period).rounded(.down))
+            return (0..<(2 * outgoingStep)).map { offset in
+                // Beats on beats matter more than which of every two is the strong one
+                let scores = [1, 2].map { agreement(lastBeat - offset, beat, length: $0) }
+                return (start: outgoing.time(ofBeat: lastBeat - offset) - leadIn, scores: scores)
+            }
+        }
+        return candidates
+            .filter { $0.start >= window.lowerBound }
+            .max { $0.scores.lexicographicallyPrecedes($1.scores) }?
+            .start
     }
 }
 

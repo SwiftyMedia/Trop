@@ -136,7 +136,7 @@ final class CrossfadeController {
     func willLoad(videoId: String?) {
         skippedVideoId = nil
         if case .fading(let fade) = phase, videoId == fade.incomingId { return }
-        cancelFade(reason: "another song started")
+        cancelFade()
     }
 
     /// Where the main player starts the song a smart fade is bringing in
@@ -154,12 +154,9 @@ final class CrossfadeController {
     }
 
     /// Ends a fade at once (pause, seek, another song)
-    func cancelFade(reason: String) {
+    func cancelFade() {
         cancelTrigger()
-        if case .fading = phase {
-            Log.crossfade.info("Fade cancelled: \(reason)")
-            finish()
-        }
+        if case .fading = phase { finish() }
         setMainSpeed(1)
     }
 
@@ -266,7 +263,6 @@ final class CrossfadeController {
             videoId: plan.videoId, nextVideoId: plan.nextVideoId, url: plan.url,
             start: plan.handoff, speed: plan.tailSpeed, pitch: pitch, token: token
         ))
-        Log.crossfade.info("Priming tail for \(plan.videoId) at \(Int(plan.handoff))s, fade \(Int(plan.fade))s")
         tail.load(
             TailCue(url: plan.url, start: plan.handoff, speed: plan.tailSpeed),
             sound: TailSound(filters: PlayerController.shared.audioFilterChain, pitch: pitch),
@@ -326,8 +322,6 @@ final class CrossfadeController {
             return
         }
         setMainSpeed(1)
-        Log.crossfade.info("Fading \(plan.videoId) → \(incomingId) over \(String(format: "%.1f", fade))s")
-        if let transition = plan.transition { Log.crossfade.info("Smart: \(transition.summary)") }
         phase = .fading(Fade(
             incomingId: incomingId, end: plan.end, fade: fade, startedAt: Date(), transition: plan.transition
         ))
@@ -421,6 +415,10 @@ final class CrossfadeController {
     /// Holds the loaded song back, silent, until the outgoing one reaches the point where it comes in
     private func scheduleIncoming(_ transition: SongTransition) {
         guard case .fading(var fade) = phase else { return }
+        // Entering video mode loads the song a second time
+        releaseTask?.cancel()
+        fade.releasedAt = nil
+        fade.sync = .unchecked
         let player = PlayerController.shared
         player.setHeld(true)
         let speed = transition.outgoingSpeed
@@ -441,7 +439,6 @@ final class CrossfadeController {
             finish()
             return
         }
-        Log.crossfade.info("Next song loaded; starts in \(String(format: "%.2f", wait))s")
         releaseTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait), tolerance: .zero)
             guard !Task.isCancelled, let self, case .fading(var fade) = self.phase else { return }
@@ -478,7 +475,6 @@ final class CrossfadeController {
         } else {
             fade.sync = .inStep
             tail.setSpeed(transition.outgoingSpeed)
-            Log.crossfade.info("Beats \(Int((drift * 1000).rounded())) ms apart")
         }
     }
 
@@ -696,7 +692,6 @@ private final class CrossfadeTail: @unchecked Sendable {
         }
         thread.name = "com.686udjie.Trop.crossfadeTail.events"
         thread.start()
-        Log.crossfade.info("Tail player ready")
         return mpv
     }
 

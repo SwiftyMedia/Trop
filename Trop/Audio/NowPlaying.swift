@@ -81,11 +81,13 @@ final class NowPlaying {
     private var isResolvingNext = false
     /// Waits before each retry of a failing stream; YouTube can reject a song's URLs for a few seconds
     private static let streamRetryDelays: [Double] = [0, 0.5, 1, 2, 4]
+    /// Counts the songs asked for, so a slower load of an earlier one can be dropped
+    @ObservationIgnored private(set) var playRequest = 0
     /// Retries used up by the current song
     private var streamRetries = 0
     private var streamRetryTask: Task<Void, Never>?
     /// When the player last opened the current song
-    @ObservationIgnored var streamOpenedAt: Date?
+    @ObservationIgnored private var streamOpenedAt: Date?
     /// Where the current song's stream broke off, to load it again from there
     @ObservationIgnored private(set) var streamResumeAt: TimeInterval?
 
@@ -141,6 +143,7 @@ final class NowPlaying {
     }
 
     func setQueue(_ songs: [SongItem], startIndex: Int) {
+        beginPlayRequest()
         queueSongs = songs
         queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
         originalQueue = nil
@@ -298,11 +301,8 @@ final class NowPlaying {
         self.currentTime = 0
         self.duration = 0
         self.videoId = videoId
-        streamRetryTask?.cancel()
-        streamRetryTask = nil
-        streamRetries = 0
+        beginPlayRequest()
         streamOpenedAt = nil
-        streamResumeAt = nil
         self.hasVideo = false
         self.videoAvailabilityVideoId = nil
         resolvePodcastEpisodeFlag(videoId: videoId)
@@ -613,6 +613,25 @@ final class NowPlaying {
 // MARK: - Stream recovery
 
 extension NowPlaying {
+    /// Called when the player has opened a song
+    func didOpenStream(videoId: String?) {
+        streamOpenedAt = Date()
+        // Only lookups are left, which can outlast a short song; Next and the song's end mustn't wait for them
+        if videoId == self.videoId { isResolvingNext = false }
+    }
+
+    /// Another song, or this one from the top: loads and retries still running are for nothing
+    private func beginPlayRequest() {
+        playRequest += 1
+        streamRetryTask?.cancel()
+        streamRetryTask = nil
+        streamRetries = 0
+        streamResumeAt = nil
+    }
+
+    /// From a stream breaking off until the player has opened it again
+    var isRecoveringStream: Bool { streamRetries > 0 && streamOpenedAt == nil }
+
     /// A stream that failed to open or died mid-play (not EOF): drop the possibly-expired cached URL and
     /// re-resolve, a limited number of times until the song has played for a while
     private func recoverFromPlaybackFailure(videoId: String?) {
@@ -632,6 +651,7 @@ extension NowPlaying {
         let delay = Self.streamRetryDelays[streamRetries]
         streamRetries += 1
         Log.nowPlaying.notice("Stream failed to open or mid-play, re-resolving \(videoId) in \(delay)s")
+        let request = playRequest
         streamRetryTask?.cancel()
         streamRetryTask = Task {
             await PlayerConfigStore.shared.notifyStreamRejection()
@@ -639,16 +659,13 @@ extension NowPlaying {
             await StreamFallback.streamFailed(videoId: videoId, using: InnerTubeClient.tropShared)
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled else { return }
-            // From here on the player itself drops a song that is no longer current
             streamRetryTask = nil
-            // The sleep timer or a remote may have paused during the wait
-            let staysPaused = !PlayerController.shared.desiredPlaying
+            guard request == playRequest else { return }
             do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId)
-                if staysPaused, self.videoId == videoId { PlayerController.shared.setPaused(true) }
+                try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, request: request)
             } catch {
                 Log.nowPlaying.error("Stream recovery failed: \(error)")
-                if self.videoId == videoId { recoverFromPlaybackFailure(videoId: videoId) }
+                if request == playRequest { recoverFromPlaybackFailure(videoId: videoId) }
             }
         }
     }

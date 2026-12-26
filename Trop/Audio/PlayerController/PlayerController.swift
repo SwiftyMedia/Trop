@@ -265,6 +265,7 @@ final class PlayerController {
 
 extension PlayerController {
     @MainActor
+    @discardableResult
     func play(
         url: String,
         title: String? = nil,
@@ -274,13 +275,17 @@ extension PlayerController {
         artists: [YTArtist] = [],
         loudnessDb: Double? = nil,
         thumbnailUrl: String? = nil,
-        isLive: Bool = false
-    ) async {
+        isLive: Bool = false,
+        request: Int? = nil
+    ) async -> Bool {
+        var request = request ?? NowPlaying.shared.playRequest
+        // Another song was picked while this one was loading
+        guard request == NowPlaying.shared.playRequest else { return false }
         currentLoudnessDb = loudnessDb
         CrossfadeController.shared.willLoad(videoId: videoId)
         guard let url = URL(string: url) else {
             Log.player.error("Invalid URL: \(url)")
-            return
+            return false
         }
 
         if let videoId, let title {
@@ -294,22 +299,25 @@ extension PlayerController {
                 )
             } else {
                 NowPlaying.shared.update(title: title, artist: artist, videoId: videoId, artists: artists, thumbnailUrl: thumbnailUrl)
+                request = NowPlaying.shared.playRequest
             }
         }
 
         let skipStart = await SponsorBlockIntegration.shared.preloadedStartOffset(for: videoId)
-        guard NowPlaying.shared.videoId == videoId else {
-            return
+        guard NowPlaying.shared.videoId == videoId, request == NowPlaying.shared.playRequest else {
+            return false
         }
         isLiveStream = isLive
         if CastController.shared.isCasting {
             await playOnCast(url: url, videoId: videoId, duration: duration, startAt: skipStart)
-            return
+            return true
         }
         // Casting ended on another song: load it paused where the device left off
         let handBackAt = castHandBackAt
         castHandBackAt = nil
-        let startsPaused = handBackAt != nil
+        // A pause while the stream broke off (sleep timer, remote) still counts when it is back
+        let isRecovering = NowPlaying.shared.isRecoveringStream
+        let startsPaused = handBackAt != nil || (isRecovering && !desiredPlaying)
         let streamResumeAt = NowPlaying.shared.streamResumeAt
         let resumeAt = handBackAt ?? streamResumeAt
 
@@ -341,7 +349,7 @@ extension PlayerController {
             pendingURL = url.absoluteString
             pendingVideoId = videoId
             currentStream = (videoId, url.absoluteString)
-            return
+            return true
         }
 
         applyPlaybackSettings()
@@ -381,20 +389,21 @@ extension PlayerController {
             muxedVideoId = nil
             carryOverVideoId = nil
             pendingVideoId = nil
-            return
+            return false
         }
         currentStream = (videoId, url.absoluteString)
         if isNewSong {
             await PlaybackStateService.shared.stopTracking()
         }
         if let videoId {
-            await PlaybackStateService.shared.startTracking(videoId: videoId, resumedAt: streamResumeAt ?? 0)
+            await PlaybackStateService.shared.startTracking(videoId: videoId, continuesPlay: isRecovering || streamResumeAt != nil)
         }
         playState.send(startsPaused ? .paused : .playing)
         NowPlaying.shared.isPlaying = !startsPaused
         NowPlaying.shared.currentTime = resumeAt ?? 0
         NowPlaying.shared.duration = max(0, duration ?? 0)
         setNowPlayingMetadata()
+        return true
     }
 
     func seek(to time: TimeInterval, isUserAction: Bool = true) {
@@ -402,7 +411,7 @@ extension PlayerController {
         // resume offsets) must not abort the timer mid-fade.
         if isUserAction {
             SleepTimerController.shared.noteUserInteraction()
-            CrossfadeController.shared.cancelFade(reason: "seek")
+            CrossfadeController.shared.cancelFade()
         }
         pendingSeek = (time, Date().addingTimeInterval(1.5))
         NowPlaying.shared.currentTime = time
@@ -419,7 +428,7 @@ extension PlayerController {
 
     func setPaused(_ paused: Bool) {
         SleepTimerController.shared.noteUserInteraction()
-        if paused { CrossfadeController.shared.cancelFade(reason: "pause") }
+        if paused { CrossfadeController.shared.cancelFade() }
         desiredPlaying = !paused
         let currentlyPaused = playState.value != .playing
         if CastController.shared.isCasting {
@@ -491,7 +500,7 @@ extension PlayerController {
         let before = appliedRate
         applyRate()
         guard appliedRate != before else { return }
-        CrossfadeController.shared.cancelFade(reason: "speed or pitch changed")
+        CrossfadeController.shared.cancelFade()
     }
 
     /// Speed, pitch and lock-screen skip buttons for a song or an episode
@@ -842,7 +851,7 @@ extension PlayerController {
             Log.player.debug("TRANSITION FILE_LOADED videoId=\(pendingVideoId ?? "nil") playing=\(actuallyPlaying)")
             self.playState.send(actuallyPlaying ? .playing : .paused)
             NowPlaying.shared.isPlaying = actuallyPlaying
-            NowPlaying.shared.streamOpenedAt = Date()
+            NowPlaying.shared.didOpenStream(videoId: pendingVideoId)
             self.currentVideoId = pendingVideoId
             self.pendingVideoId = nil
             CrossfadeController.shared.didLoadFile(videoId: pendingVideoId)
@@ -1984,17 +1993,6 @@ extension PlayerController {
                 self.assertAudioSession()
                 self.updateNowPlayingProgress()
             }
-        }
-    }
-}
-
-extension Array where Element == String {
-    func withUnsafeCArg<T>(_ body: (UnsafeMutablePointer<UnsafePointer<CChar>?>?) -> T) -> T {
-        let cstrings = map { strdup($0) }
-        defer { cstrings.forEach { free($0) } }
-        var ptrs = cstrings.map { UnsafePointer($0) } + [nil]
-        return ptrs.withUnsafeMutableBufferPointer { buf in
-            body(buf.baseAddress)
         }
     }
 }

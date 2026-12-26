@@ -389,7 +389,7 @@
 "Played" = "已播放";
 "Player" = "播放器";
 "Player Background" = "播放器背景";
-"Playing" = "播放中";
+"Playing" = "正在玩";
 "Playlist" = "播放列表";
 "Playlist name" = "播放列表名称";
 "Playlists" = "播放列表";
@@ -397,7 +397,7 @@
 "Podcasts" = "播客";
 "Pop" = "流行";
 "Preferences" = "偏好设置";
-"Presence" = "状态";
+"Presence" = "活动";
 "Preview" = "预览";
 "Previous" = "上一首";
 "Privacy" = "隐私";

@@ -10,7 +10,7 @@ import SwiftyTube
 
 /// Keeps one WebSocket to Discord's Gateway alive and sends presence over it
 actor DiscordGateway {
-    /// The last two end the connection for good
+    /// The last two end the connection until `connect` is called again
     enum Event { case ready, status(String), tokenRejected(String), refused }
 
     private enum Opcode: Int, Encodable {

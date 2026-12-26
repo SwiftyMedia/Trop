@@ -31,6 +31,9 @@ final class DiscordRpcManager {
         case refused = "Discord isn't accepting Trop's connection, so your songs won't show there for now."
     }
 
+    /// Discord's copy of a cover
+    private enum CoverCopy { case loading, ready(String), failed(Date) }
+
     private(set) var problem: Problem?
     private(set) var user: DiscordUser?
     private(set) var isLoggingIn = false
@@ -39,10 +42,11 @@ final class DiscordRpcManager {
     private var login = DiscordLogin.load() { didSet { DiscordLogin.save(login) } }
     private let gateway = DiscordGateway()
     /// Connected, or trying to be
-    private var isOnline = false
+    private(set) var isOnline = false
     private var shown: DiscordPresence.Activity?
     private var sendTimes: [Date] = []
-    private var artworkPaths: [String: String] = [:]
+    /// By the cover's own address
+    private var covers: [String: CoverCopy] = [:]
     /// The account's own status, as Discord last reported it
     private var accountStatus: String?
     /// Set while the last try to change it failed
@@ -79,6 +83,11 @@ final class DiscordRpcManager {
         await setStatus(to: nil, token: token ?? login?.accessToken)
     }
 
+    /// Disconnects once the status is back to what it was, trying again until then
+    func leave() async {
+        if DiscordSettings().statusSet.isEmpty { await disconnect() } else { await hide() }
+    }
+
     private func handle(_ event: DiscordGateway.Event) async {
         // Anything still arriving after a disconnect is old news
         guard isOnline else { return }
@@ -87,8 +96,9 @@ final class DiscordRpcManager {
             problem = nil
             Task { await loadUser() }
         case .status(let status):
+            // The same one again means Trop's change still hasn't arrived
+            if status != accountStatus { statusRetryAfter = nil }
             accountStatus = status
-            statusRetryAfter = nil
             let settings = DiscordSettings()
             // Changed in Discord itself, so that one stays
             if status != settings.statusSet, status != settings.statusBefore { settings.statusBefore = "" }
@@ -139,9 +149,8 @@ final class DiscordRpcManager {
         user = nil
         self.problem = problem
         retryAfter = .distantPast
+        // A status that couldn't go back now does after the next login
         await disconnect(token: token)
-        // The next login may be another account, but after an expired one the status still has to go back
-        if token != nil, problem == nil { DiscordSettings().statusSet = "" }
     }
 
     /// Renews the login when it has less than a day left, or when Discord rejected it
@@ -184,17 +193,6 @@ final class DiscordRpcManager {
         self.user = user
     }
 
-    /// Discord only shows images it hosts, so covers go through its image proxy first
-    private func artworkPath(for image: String, token: String) async -> String? {
-        struct Asset: Decodable { let externalAssetPath: String }
-        if let known = artworkPaths[image] { return known }
-        let path = "applications/\(DiscordAuth.appId)/external-assets"
-        guard image.hasPrefix("http"), let assets: [Asset] = await call(path, token: token, method: "POST", body: ["urls": [image]]),
-              let asset = assets.first else { return nil }
-        artworkPaths[image] = "mp:\(asset.externalAssetPath)"
-        return artworkPaths[image]
-    }
-
     /// Nil when Discord says no or can't be reached
     private func call<Answer: Decodable>(
         _ path: String, token: String, method: String = "GET", body: (any Encodable)? = nil
@@ -220,23 +218,44 @@ final class DiscordRpcManager {
     /// Sends the activity when it differs from the one already shown
     func show(_ activity: DiscordPresence.Activity, status: String?) async {
         guard isOnline, let token = login?.accessToken else { return }
-        await setStatus(to: status, token: token)
-        guard isOnline, shown?.isSamePlayback(as: activity) != true else { return }
-        // Skipped updates go out on the next check, a second later
-        sendTimes.removeAll { $0 < .now - 20 }
-        guard sendTimes.count < 5 else { return }
-        sendTimes.append(.now)
-
-        shown = activity
-        var sent = activity
-        if let image = activity.assets?.largeImage, let path = await artworkPath(for: image, token: token) {
-            sent.assets?.largeImage = path
-        } else {
-            sent.assets = nil
+        if let activity = withDiscordCover(activity, token: token), shown?.isSamePlayback(as: activity) != true {
+            // Skipped updates go out on the next check, a second later
+            sendTimes.removeAll { $0 < .now - 20 }
+            if sendTimes.count < 5 {
+                sendTimes.append(.now)
+                shown = activity
+                await gateway.update(activity)
+            }
         }
-        // The song may have changed or stopped during the artwork lookup
-        guard shown == activity else { return }
-        await gateway.update(sent)
+        await setStatus(to: status, token: token)
+    }
+
+    /// Discord only shows images it hosts. Nil while it copies one, which nothing waits for: by then another song may play
+    private func withDiscordCover(_ activity: DiscordPresence.Activity, token: String) -> DiscordPresence.Activity? {
+        guard let address = activity.assets?.largeImage else { return activity }
+        var activity = activity
+        switch covers[address] {
+        case .ready(let path):
+            activity.assets?.largeImage = path
+        case .failed(let date) where date > .now - 30:
+            activity.assets = nil
+        case .loading:
+            return nil
+        case .failed, nil:
+            covers[address] = .loading
+            Task { covers[address] = await copyCover(at: address, token: token).map(CoverCopy.ready) ?? .failed(.now) }
+            return nil
+        }
+        return activity
+    }
+
+    private func copyCover(at address: String, token: String) async -> String? {
+        struct Asset: Decodable { let externalAssetPath: String }
+        // Discord can only fetch it from the web
+        guard address.hasPrefix("http") else { return nil }
+        let path = "applications/\(DiscordAuth.appId)/external-assets"
+        let assets: [Asset]? = await call(path, token: token, method: "POST", body: ["urls": [address]])
+        return assets?.first.map { "mp:\($0.externalAssetPath)" }
     }
 
     /// Clears the song but stays connected

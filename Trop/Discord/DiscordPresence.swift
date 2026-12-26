@@ -32,7 +32,7 @@ struct DiscordPresence: Encodable, Sendable {
         var metadata: [String: [String]]?
     }
 
-    /// Filled in with the account's own when sent
+    /// The account's own, once Discord has said what it is
     var status = "online"
     let since = 0
     let afk = false
@@ -40,28 +40,44 @@ struct DiscordPresence: Encodable, Sendable {
 }
 
 extension DiscordPresence.Activity {
-    /// `largeImage` is the song's own cover here, and Discord's copy of it once sent
+    /// Position and duration are in real time, so already divided by the speed; `largeImage` is the song's own cover
+    /// here, and Discord's copy of it once sent
     init(song: SongItem, position: TimeInterval, duration: TimeInterval, settings: DiscordSettings) {
         let artist = song.artists.map(\.name).joined(separator: ", ").nilIfEmpty ?? "Unknown Artist"
 
-        func fill(_ template: String) -> String {
+        func fill(_ template: String, escape: (String) -> String = { $0 }) -> String {
             template
-                .replacingOccurrences(of: "{song.name}", with: song.title)
-                .replacingOccurrences(of: "{song.id}", with: song.videoId)
-                .replacingOccurrences(of: "{artist.name}", with: artist)
-                .replacingOccurrences(of: "{album.name}", with: song.album ?? "Unknown Album")
+                .replacingOccurrences(of: "{song.name}", with: escape(song.title))
+                .replacingOccurrences(of: "{song.id}", with: escape(song.videoId))
+                .replacingOccurrences(of: "{artist.name}", with: escape(artist))
+                .replacingOccurrences(of: "{album.name}", with: escape(song.album ?? "Unknown Album"))
         }
         /// Advanced Mode's own text, or the default when that's off or empty
+        func template(_ custom: String, default standard: String) -> String {
+            settings.advancedMode ? custom.nilIfEmpty ?? standard : standard
+        }
         func text(_ custom: String, default standard: String) -> String {
-            fill(settings.advancedMode ? custom.nilIfEmpty ?? standard : standard)
+            fill(template(custom, default: standard))
+        }
+        /// Nil unless it's a web link, as Discord drops the whole activity over a bad one
+        func link(_ custom: String, default standard: String) -> String? {
+            let filled = fill(template(custom, default: standard)) {
+                $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "-_"))) ?? $0
+            }
+            guard let url = URL(string: filled), ["http", "https"].contains(url.scheme), url.host() != nil,
+                  url.absoluteString.count <= 512 else { return nil }
+            return url.absoluteString
         }
 
         let buttons = [
             (isOn: settings.button1Enabled, label: text(settings.button1Label, default: DiscordSettings.button1Label),
-             url: text(settings.button1Url, default: DiscordSettings.button1Url)),
+             link: link(settings.button1Url, default: DiscordSettings.button1Url)),
             (isOn: settings.button2Enabled, label: text(settings.button2Label, default: DiscordSettings.button2Label),
-             url: text(settings.button2Url, default: DiscordSettings.button2Url))
-        ].filter { $0.isOn || !settings.advancedMode }
+             link: link(settings.button2Url, default: DiscordSettings.button2Url))
+        ].compactMap { button -> (label: String, link: String)? in
+            guard button.isOn || !settings.advancedMode, let link = button.link else { return nil }
+            return (button.label.clipped(to: 32), link)
+        }
 
         let start = Date.now.timeIntervalSince1970 - position
         self.init(
@@ -71,8 +87,8 @@ extension DiscordPresence.Activity {
             state: text(settings.stateTemplate, default: DiscordSettings.stateTemplate).nilIfEmpty?.clipped(to: 128),
             timestamps: Timestamps(start: Int64(start * 1000), end: duration > 0 ? Int64((start + duration) * 1000) : nil),
             assets: song.thumbnailUrl.map { Assets(largeImage: $0, largeText: song.album?.nilIfEmpty?.clipped(to: 128)) },
-            buttons: buttons.isEmpty ? nil : buttons.map { $0.label.clipped(to: 32) },
-            metadata: buttons.isEmpty ? nil : ["button_urls": buttons.map(\.url)]
+            buttons: buttons.isEmpty ? nil : buttons.map(\.label),
+            metadata: buttons.isEmpty ? nil : ["button_urls": buttons.map(\.link)]
         )
     }
 

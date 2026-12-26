@@ -10,7 +10,7 @@ import UIKit
 /// Follows what's playing and passes it on to Discord
 @MainActor
 final class DiscordIntegration {
-    private var pausedAt: Date?
+    private var stoppedAt: Date?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
 
     func start() {
@@ -30,35 +30,51 @@ final class DiscordIntegration {
 
     private func sync() async {
         let manager = DiscordRpcManager.shared
+        // Logging out already disconnected
+        guard manager.isLoggedIn else { return endBackgroundTask() }
         let settings = DiscordSettings()
-        guard settings.isEnabled, manager.isLoggedIn else { return await manager.disconnect() }
-        let now = NowPlaying.shared
-        guard now.isPlaying, let song = now.queueSongs.first(where: { $0.videoId == now.videoId }) else {
-            return await stopShowing()
+        guard settings.isEnabled else {
+            await manager.leave()
+            return endBackgroundTask()
         }
-        pausedAt = nil
+        let now = NowPlaying.shared
+        let isCasting = CastController.shared.isCasting
+        // iOS suspends Trop while a TV or speaker plays on
+        guard now.isPlaying, !(isCasting && isInBackground),
+              let song = now.queueSongs.first(where: { $0.videoId == now.videoId }) else { return await stopShowing() }
+        stoppedAt = nil
         endBackgroundTask()
-        await manager.connect()
+        // Connecting can take a while, so the next check looks again at what's playing
+        guard manager.isOnline else { return await manager.connect() }
+        // Cast devices always play at normal speed
+        let speed = isCasting ? 1 : PlayerController.shared.playbackSpeed
         await manager.show(DiscordPresence.Activity(
             song: song,
-            position: max(0, now.currentTime),
-            duration: now.duration > 0 ? now.duration : TimeInterval(song.duration),
+            position: max(0, now.currentTime) / speed,
+            duration: (now.duration > 0 ? now.duration : TimeInterval(song.duration)) / speed,
             settings: settings
         ), status: settings.pickedStatus)
     }
 
+    private var isInBackground: Bool { UIApplication.shared.applicationState == .background }
+
     private func stopShowing() async {
-        if pausedAt == nil {
-            pausedAt = .now
-            // iOS suspends a paused app before the song could be cleared
+        let manager = DiscordRpcManager.shared
+        // iOS suspends a paused app before Discord could be told
+        if stoppedAt == nil || isInBackground, manager.isOnline, backgroundTask == .invalid {
             backgroundTask = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackgroundTask() }
         }
+        let stoppedAt = stoppedAt ?? .now
+        self.stoppedAt = stoppedAt
         // Playback also stops for a moment while a stream is fetched again
-        guard let pausedAt, pausedAt < .now - 1.5 else { return }
-        if UIApplication.shared.applicationState == .background {
-            await DiscordRpcManager.shared.disconnect()
+        guard stoppedAt < .now - 1.5 else { return }
+        if isInBackground {
+            await manager.disconnect()
+        } else if stoppedAt < .now - 60 {
+            // The account looks online for as long as Trop is connected
+            await manager.leave()
         } else {
-            await DiscordRpcManager.shared.hide()
+            await manager.hide()
         }
         endBackgroundTask()
     }

@@ -389,6 +389,7 @@ extension PlayerController {
             muxedVideoId = nil
             carryOverVideoId = nil
             pendingVideoId = nil
+            if let videoId { NowPlaying.shared.didFailToLoad(videoId: videoId, request: request) }
             return false
         }
         currentStream = (videoId, url.absoluteString)

@@ -9,6 +9,8 @@ import SwiftUI
 
 struct PlaylistMoreSheet: View {
     let playlist: PlaylistDetailInfo
+    /// Every song of the playlist, even while its list is still loading
+    let allSongs: () async -> [SongItem]
     var onSync: (() -> Void)?
 
     @Environment(\.dismiss) private var dismiss
@@ -129,14 +131,18 @@ struct PlaylistMoreSheet: View {
     }
 
     private func addToQueue() {
-        let np = NowPlaying.shared
-        np.queueSongs.append(contentsOf: playlist.songs)
-        np.persistQueueState()
+        Task {
+            let np = NowPlaying.shared
+            np.queueSongs.append(contentsOf: await allSongs())
+            np.persistQueueState()
+        }
     }
 
     private func downloadAll() {
-        for song in playlist.songs {
-            Task { await DownloadManager.shared.download(song: song) }
+        Task {
+            for song in await allSongs() {
+                Task { await DownloadManager.shared.download(song: song) }
+            }
         }
     }
 

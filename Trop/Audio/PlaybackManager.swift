@@ -29,12 +29,22 @@ actor PlaybackManager {
 
     /// Resolve a video and start playback, unless another song is picked meanwhile. Returns the result used, or throws.
     /// `request` is NowPlaying's `playRequest` this load is for, by default the current one
+    /// NowPlaying retries or skips a song that fails to load
     @discardableResult
     func resolveAndPlay(videoId: String, request: Int? = nil) async throws -> PlaybackResult {
         let request = await MainActor.run {
             SponsorBlockIntegration.shared.warm(for: videoId)
             return request ?? NowPlaying.shared.playRequest
         }
+        do {
+            return try await load(videoId: videoId, request: request)
+        } catch {
+            await NowPlaying.shared.didFailToLoad(videoId: videoId, request: request, error: error)
+            throw error
+        }
+    }
+
+    private func load(videoId: String, request: Int) async throws -> PlaybackResult {
         if let localPath = await DownloadManager.shared.localURL(for: videoId) {
             let song = await MainActor.run { NowPlaying.shared.queueSongs.first { $0.videoId == videoId } }
             let artists = song?.artists ?? []

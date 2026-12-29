@@ -29,7 +29,6 @@ struct PlayerMenuSheet: View {
     @State private var showArtistPicker = false
     @State private var showRadioOptions = false
     @State private var showSleepTimer = false
-    @State private var showSpeedPitch = false
     @State private var showShareDialog = false
     @State private var showComments = false
     @State private var isResolvingArtist = false
@@ -59,11 +58,7 @@ struct PlayerMenuSheet: View {
                     }
                 }
                 MenuCard {
-                    MenuRow(
-                        icon: "bubble.left.and.bubble.right",
-                        title: "Comments",
-                        subtitle: "Top & newest from YouTube"
-                    ) { showComments = true }
+                    MenuRow(icon: "bubble.left.and.bubble.right", title: "Comments") { showComments = true }
                     MenuDivider()
                     NavigationLink(value: Destination.details) {
                         MenuRowLabel(icon: "info.circle", title: "Details", subtitle: "Metadata & stream information")
@@ -85,21 +80,6 @@ struct PlayerMenuSheet: View {
                         subtitle: "Style, size & explicit filter"
                     ) { showRadioOptions = true }
                     MenuDivider()
-                    // Episodes keep their own speed button in the player
-                    if !NowPlaying.shared.isPodcastEpisode {
-                        let isCasting = CastController.shared.isCasting
-                        MenuRow(
-                            icon: "gauge.with.dots.needle.67percent",
-                            title: "Speed & Pitch",
-                            subtitle: isCasting ? "Not available while casting" : SpeedPitchSheet.status(
-                                speed: settings.songPlaybackSpeed,
-                                pitch: settings.songPitch,
-                                linked: settings.songSpeedPitchLinked
-                            )
-                        ) { showSpeedPitch = true }
-                        .disabled(isCasting)
-                        MenuDivider()
-                    }
                     MenuRow(
                         icon: "moon.zzz",
                         title: "Sleep Timer",
@@ -142,9 +122,6 @@ struct PlayerMenuSheet: View {
         }
         .sheet(isPresented: $showSleepTimer) {
             SleepTimerSheet()
-        }
-        .sheet(isPresented: $showSpeedPitch) {
-            SpeedPitchSheet()
         }
         .sheet(isPresented: $showComments) {
             CommentsSheet(

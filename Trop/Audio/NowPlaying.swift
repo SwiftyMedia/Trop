@@ -6,6 +6,7 @@
 //
 
 import AVFoundation
+import Combine
 import Foundation
 import Observation
 import Nuke
@@ -42,6 +43,8 @@ final class NowPlaying {
 
     var queueSongs: [SongItem] = []
     var queueIndex = 0
+    /// Adds the rest of a playlist that started playing before all of it had loaded
+    @ObservationIgnored var queueSource: QueueSource?
 
     var isShuffleOn = false
     var isRepeatOn = false
@@ -77,7 +80,9 @@ final class NowPlaying {
     }
 
     private var timer: Timer?
-    var lastManualSkipTime: Date?
+    var lastManualSkipTime: Date? {
+        didSet { failedSkips = 0 }
+    }
     private var isResolvingNext = false
     /// Waits before each retry of a failing stream; YouTube can reject a song's URLs for a few seconds
     private static let streamRetryDelays: [Double] = [0, 0.5, 1, 2, 4]
@@ -86,6 +91,10 @@ final class NowPlaying {
     /// Retries used up by the current song
     private var streamRetries = 0
     private var streamRetryTask: Task<Void, Never>?
+    /// Songs in a row skipped because they wouldn't load
+    @ObservationIgnored private var failedSkips = 0
+    /// Held from one song's end until the next one opens
+    @ObservationIgnored private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     /// When the player last opened the current song
     @ObservationIgnored private var streamOpenedAt: Date?
     /// Where the current song's stream broke off, to load it again from there
@@ -142,13 +151,16 @@ final class NowPlaying {
         UserDefaults.standard.set(isRepeatOn, forKey: Self.repeatKey)
     }
 
-    func setQueue(_ songs: [SongItem], startIndex: Int) {
+    func setQueue(_ songs: [SongItem], startIndex: Int, source: QueueSource? = nil) {
         beginPlayRequest()
+        failedSkips = 0
         queueSongs = songs
         queueIndex = min(max(startIndex, 0), max(songs.count - 1, 0))
         originalQueue = nil
         isShuffleOn = false
         persistQueueState()
+        queueSource = source
+        growQueue()
     }
 
     /// Ensures `queueIndex` points at a valid entry
@@ -270,22 +282,20 @@ final class NowPlaying {
         // Cancel an in-progress sleep fade as soon as a new track is requested
         // (next/prev/queue), before async resolve finishes.
         SleepTimerController.shared.noteUserInteraction()
-        if manageResolvingFlag {
-            isResolvingNext = true
-        }
         let song = queueSongs[queueIndex]
         update(with: song)
+        isResolvingNext = manageResolvingFlag
         persistQueueState()
+        growQueue()
+        let request = playRequest
         Task {
             do {
-                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId)
+                try await PlaybackManager.shared.resolveAndPlay(videoId: song.videoId, request: request)
             } catch {
                 Log.nowPlaying.error("\(logContext) failed: \(error)")
-                if self.videoId == song.videoId {
-                    isPlaying = false
-                }
             }
-            if manageResolvingFlag {
+            // By now another song can be loading, after a skip
+            if request == playRequest {
                 isResolvingNext = false
             }
             afterResolve?()
@@ -424,6 +434,7 @@ final class NowPlaying {
             return
         }
         currentTime = duration
+        failedSkips = 0
         markPlayedIfEpisode()
         // Sleep timer (end-of-track or mid-fade) wins over repeat / auto-advance.
         if SleepTimerController.shared.handleTrackEnded() {
@@ -452,9 +463,10 @@ final class NowPlaying {
 
     /// Continues with the ended song's radio when the queue runs out and "Autoplay Similar" is on
     private func autoplaySimilar(from videoId: String) {
+        holdBackgroundTime()
         Task {
             do {
-                let radio = try await PersonalizationService.shared.fetchRadio(videoId: videoId)
+                let radio = try await loadRadio(videoId: videoId)
                 // Something else started while the radio loaded
                 guard self.videoId == videoId else { return }
                 // The radio opens with the song that just ended, so play on from the one after it
@@ -462,11 +474,12 @@ final class NowPlaying {
                 let afterEnded = endedIndex.map { radio.songs[($0 + 1)...] } ?? radio.songs[...]
                 let upcoming = BlockList.shared.filter(afterEnded.filter { $0.videoId != videoId })
                 guard let next = upcoming.first else {
-                    isPlaying = false
+                    stopTrying()
                     return
                 }
                 // The ended song stays first, so Previous goes back to it
                 let ended = queueSongs.dropFirst(queueIndex).prefix(1).filter { $0.videoId == videoId }
+                self.queueSource = nil
                 self.queueSongs = ended + upcoming
                 self.queueIndex = ended.count
                 self.isShuffleOn = false
@@ -475,9 +488,20 @@ final class NowPlaying {
                 self.persistQueueState()
             } catch {
                 Log.nowPlaying.error("Autoplay similar failed: \(error)")
-                isPlaying = false
+                // Otherwise the radio's first song is current and has its own retries
+                if self.videoId == videoId { stopTrying() }
             }
         }
+    }
+
+    private func loadRadio(videoId: String) async throws -> (songs: [SongItem], currentIndex: Int) {
+        for delay in [1, 4] as [Double] {
+            if let radio = try? await PersonalizationService.shared.fetchRadio(videoId: videoId) { return radio }
+            try await Task.sleep(for: .seconds(delay))
+            guard await NetworkStatus.shared.waitUntilOnline(limit: Self.offlineLimit),
+                  self.videoId == videoId else { throw CancellationError() }
+        }
+        return try await PersonalizationService.shared.fetchRadio(videoId: videoId)
     }
 
     nonisolated static let podcastEpisodeType = "MUSIC_VIDEO_TYPE_PODCAST_EPISODE"
@@ -618,6 +642,10 @@ extension NowPlaying {
         streamOpenedAt = Date()
         // Only lookups are left, which can outlast a short song; Next and the song's end mustn't wait for them
         if videoId == self.videoId { isResolvingNext = false }
+        releaseBackgroundTime()
+        let openFiles = OpenFiles.summary()
+        // Normally about 60; more means something isn't closing them
+        if openFiles.count > 150 { Log.nowPlaying.notice(openFiles.text) }
     }
 
     /// Another song, or this one from the top: loads and retries still running are for nothing
@@ -627,30 +655,54 @@ extension NowPlaying {
         streamRetryTask = nil
         streamRetries = 0
         streamResumeAt = nil
+        isResolvingNext = false
+        // A song handed back by Cast loads paused
+        PlayerController.shared.desiredPlaying = PlayerController.shared.castHandBackAt == nil
+        holdBackgroundTime()
     }
 
     /// From a stream breaking off until the player has opened it again
     var isRecoveringStream: Bool { streamRetries > 0 && streamOpenedAt == nil }
 
+    /// A song asked for with `request` found no stream, or the player refused it
+    func didFailToLoad(videoId: String, request: Int, error: Error? = nil) {
+        // Two loads of the same song can fail together
+        guard request == playRequest, streamRetryTask == nil else { return }
+        // A private or removed song won't load later either
+        let canRetry = (error as? StreamError)?.isTemporary ?? true
+        recoverFromPlaybackFailure(videoId: videoId, canRetry: canRetry)
+    }
+
     /// A stream that failed to open or died mid-play (not EOF): drop the possibly-expired cached URL and
     /// re-resolve, a limited number of times until the song has played for a while
-    private func recoverFromPlaybackFailure(videoId: String?) {
-        isPlaying = false
-        guard let videoId else { return }
-        PlayerController.shared.handleVideoStreamFailure()
-        if let openedAt = streamOpenedAt {
-            if Date().timeIntervalSince(openedAt) > 30 { streamRetries = 0 }
-            // A live stream has no place to go back to
-            streamResumeAt = PlayerController.shared.isLiveStream ? nil : currentTime
+    private func recoverFromPlaybackFailure(videoId: String?, canRetry: Bool = true) {
+        guard let videoId else {
+            isPlaying = false
+            return
         }
-        streamOpenedAt = nil
-        guard streamRetries < Self.streamRetryDelays.count else {
-            Log.nowPlaying.error("Stream keeps failing, giving up on \(videoId)")
+        // The previous song plays on while a tapped one loads
+        if self.videoId == videoId {
+            isPlaying = false
+            PlayerController.shared.handleVideoStreamFailure()
+            if let openedAt = streamOpenedAt {
+                if Date().timeIntervalSince(openedAt) > 30 {
+                    streamRetries = 0
+                    failedSkips = 0
+                }
+                // A live stream has no place to go back to
+                streamResumeAt = PlayerController.shared.isLiveStream ? nil : currentTime
+            }
+            streamOpenedAt = nil
+        }
+        guard canRetry, streamRetries < Self.streamRetryDelays.count else {
+            Log.nowPlaying.error("Giving up on \(videoId) after \(streamRetries) retries, \(OpenFiles.summary().text)")
+            skipFailedSong()
             return
         }
         let delay = Self.streamRetryDelays[streamRetries]
         streamRetries += 1
         Log.nowPlaying.notice("Stream failed to open or mid-play, re-resolving \(videoId) in \(delay)s")
+        holdBackgroundTime()
         let request = playRequest
         streamRetryTask?.cancel()
         streamRetryTask = Task {
@@ -658,16 +710,73 @@ extension NowPlaying {
             // Also stops trusting the client that gave the dead URL
             await StreamFallback.streamFailed(videoId: videoId, using: InnerTubeClient.tropShared)
             try? await Task.sleep(for: .seconds(delay))
+            let canLoad = await waitForConnection(videoId: videoId)
             guard !Task.isCancelled else { return }
             streamRetryTask = nil
             guard request == playRequest else { return }
+            guard canLoad else {
+                Log.nowPlaying.notice("No connection for too long, stopped at \(videoId)")
+                stopTrying()
+                return
+            }
             do {
                 try await PlaybackManager.shared.resolveAndPlay(videoId: videoId, request: request)
             } catch {
                 Log.nowPlaying.error("Stream recovery failed: \(error)")
-                if request == playRequest { recoverFromPlaybackFailure(videoId: videoId) }
             }
         }
+    }
+
+    /// Later than this, music starting by itself would surprise
+    private static let offlineLimit: TimeInterval = 600
+
+    /// False when the song still can't load; a downloaded one always can
+    private func waitForConnection(videoId: String) async -> Bool {
+        guard !NetworkStatus.shared.isOnline else { return true }
+        if await DownloadManager.shared.localURL(for: videoId) != nil { return true }
+        Log.nowPlaying.notice("Offline, waiting to load \(videoId)")
+        return await NetworkStatus.shared.waitUntilOnline(limit: Self.offlineLimit)
+    }
+
+    /// Plays on after a song that won't load, at most three times in a row so a wider problem doesn't use up the queue
+    private func skipFailedSong() {
+        guard PlayerController.shared.desiredPlaying, !isRepeatOn, failedSkips < 3,
+              nextPlayableIndex(after: queueIndex) != nil, !SleepTimerController.shared.handleTrackEnded()
+        else {
+            stopTrying()
+            return
+        }
+        failedSkips += 1
+        isResolvingNext = false
+        playNext(automatic: true)
+    }
+
+    /// Leaves the song stopped until the listener does something
+    private func stopTrying() {
+        let player = PlayerController.shared
+        // When a tapped song failed, the one still shown plays on
+        if player.currentVideoId == videoId, player.playState.value == .playing {
+            isPlaying = true
+        } else {
+            player.setPaused(true)
+            isPlaying = false
+        }
+        isResolvingNext = false
+        releaseBackgroundTime()
+    }
+
+    /// Without it iOS can suspend the app in the silence between two songs
+    private func holdBackgroundTime() {
+        guard backgroundTask == .invalid else { return }
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "trop-next-song") { [weak self] in
+            self?.releaseBackgroundTime()
+        }
+    }
+
+    private func releaseBackgroundTime() {
+        guard backgroundTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(backgroundTask)
+        backgroundTask = .invalid
     }
 
     /// Loads the current song again when its stream was given up on, as the player has nothing to unpause
@@ -696,6 +805,7 @@ extension NowPlaying {
     /// Advances early so the next song fades in over this one's end
     func advanceForCrossfade() -> Bool {
         guard !isResolvingNext, videoId != nil, nextPlayableIndex(after: queueIndex) != nil else { return false }
+        failedSkips = 0
         markPlayedIfEpisode()
         playNext(automatic: true)
         return true
@@ -760,6 +870,37 @@ extension NowPlaying {
             candidate += 1
         }
         return nil
+    }
+}
+
+// MARK: - Growing queue
+
+extension NowPlaying {
+    /// Adds the playlist's next songs, mixed in with the upcoming ones when shuffled
+    private func growQueue() {
+        guard let source = queueSource else { return }
+        Task {
+            let songs = await source.nextSongs(songsLeft: queueSongs.count - queueIndex - 1)
+            // Something else can be playing by now
+            guard queueSource === source else { return }
+            if source.isUsedUp || queueSongs.isEmpty { queueSource = nil }
+            guard !songs.isEmpty, !queueSongs.isEmpty else { return }
+            originalQueue?.append(contentsOf: songs)
+            if source.isShuffled || isShuffleOn {
+                let upcoming = queueSongs.dropFirst(queueIndex + 1)
+                queueSongs = queueSongs.prefix(queueIndex + 1) + Self.shuffled(songs, into: Array(upcoming))
+            } else {
+                queueSongs += songs
+            }
+            persistQueueState()
+        }
+    }
+
+    /// Spreads `songs` at random between `upcoming`, which keeps its order
+    private static func shuffled(_ songs: [SongItem], into upcoming: [SongItem]) -> [SongItem] {
+        var added = songs.shuffled()[...], kept = upcoming[...]
+        let isAdded = (Array(repeating: true, count: added.count) + Array(repeating: false, count: kept.count)).shuffled()
+        return isAdded.compactMap { $0 ? added.popFirst() : kept.popFirst() }
     }
 }
 

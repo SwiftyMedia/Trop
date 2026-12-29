@@ -15,12 +15,22 @@ import GRDB
 final class PlaylistDetailViewModel {
     let playlistId: String
     var playlist: PlaylistDetailInfo? {
-        didSet { songsVersion += 1 }
+        didSet { if !isAddingSongs { songsVersion += 1 } }
     }
     /// Bumped on every reload; selection is keyed by row position, so a reload (sort, period, sync, refresh) clears it
     private(set) var songsVersion = 0
     var isLoading = true
     var error: Error?
+
+    /// The playlist as YouTube Music sends it; nil for Trop's own playlists
+    private(set) var pages: PlaylistPages?
+    /// More songs are on their way, or in a mix, waiting to be scrolled to
+    private(set) var hasMore = false
+    private(set) var isLoadMoreFailed = false
+    @ObservationIgnored private var isAddingSongs = false
+    @ObservationIgnored private var isStored = false
+
+    var isMix: Bool { pages?.isMix == true }
 
     let autoRoute: AutoPlaylistRoute?
     var autoSongSort: LibrarySongSort = .recentlyAdded
@@ -56,8 +66,7 @@ final class PlaylistDetailViewModel {
         }
     }
 
-    /// Fetches every playlist page from InnerTube and parses the response.
-    /// Prependes "VL" to the playlistId if not already present (required by the browse endpoint).
+    /// Shows the first page as soon as it's here, then fills in the rest
     func load() async {
         if let route = autoRoute {
             await loadAutoPlaylist(route: route)
@@ -75,11 +84,86 @@ final class PlaylistDetailViewModel {
         }
 
         do {
-            let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
-            let page = try await SyncBridge.playlistDetail.playlistPage(playlistId: playlistId)
-            let parsed = PlaylistDetailInfo(page, playlistId: playlistId)
+            let pages = try await PlaylistPages(playlistId: playlistId)
+            self.pages = pages
+            isStored = false
+            isLoadMoreFailed = false
+            hasMore = pages.hasMore
+            playlist = pages.info
+            isLoading = false
+            await loadRest()
+        } catch {
+            // Left before it loaded: it starts over when the page is back
+            guard !Task.isCancelled else { return }
+            self.error = error
+            isLoading = false
+        }
+    }
 
-            // Persist songs to the song table so they become searchable in the library
+    /// Loads the songs still missing and stores the playlist; a mix loads more as it's scrolled
+    func loadRest() async {
+        guard let pages, !isStored else { return }
+        isLoadMoreFailed = false
+        while hasMore, !pages.isMix {
+            guard !Task.isCancelled, await loadMore() else { return }
+        }
+        guard pages === self.pages else { return }
+        isStored = true
+        await store(pages.info)
+    }
+
+    /// Adds the next page to the list; false when that failed or the playlist was reloaded meanwhile
+    @discardableResult
+    func loadMore() async -> Bool {
+        guard let pages, hasMore else { return false }
+        isLoadMoreFailed = false
+        do {
+            try await pages.loadMore()
+        } catch {
+            Log.playlistDetail.error("Loading more of the playlist failed: \(error)")
+            if pages === self.pages { isLoadMoreFailed = true }
+            return false
+        }
+        guard pages === self.pages, var updated = playlist else { return false }
+        updated.songs = pages.songs
+        updated.songCount = pages.info.songCount
+        updated.duration = pages.info.duration
+        isAddingSongs = true
+        playlist = updated
+        isAddingSongs = false
+        hasMore = pages.hasMore
+        return true
+    }
+
+    /// Loads more of a mix a little before its last song scrolls in
+    func loadMoreIfNeeded(at index: Int) async {
+        guard isMix, !isLoadMoreFailed, let count = playlist?.songs.count, index >= count - 25 else { return }
+        await loadMore()
+    }
+
+    /// Every song of a playlist, waiting for the ones still loading; of a mix, the ones loaded so far
+    func allSongs() async -> [SongItem] {
+        if let pages, hasMore, !pages.isMix {
+            do {
+                try await pages.loadAll()
+            } catch {
+                Log.playlistDetail.error("Loading the whole playlist failed: \(error)")
+            }
+            return pages.songs
+        }
+        return playlist?.songs ?? []
+    }
+
+    /// Adds the playlist's other songs to a queue started before all of them had loaded
+    func queueSource(isShuffled: Bool = false) -> QueueSource? {
+        guard let pages, hasMore, let playlist else { return nil }
+        return QueueSource(pages: pages, takenCount: playlist.songs.count, isShuffled: isShuffled)
+    }
+
+    /// Persists songs to the song table so they become searchable in the library
+    private func store(_ parsed: PlaylistDetailInfo) async {
+        do {
+            let browseId = playlistId.hasPrefix("VL") ? playlistId : "VL\(playlistId)"
             let pid = playlistId
             let songs = parsed.songs
             let title = parsed.title
@@ -122,12 +206,8 @@ final class PlaylistDetailViewModel {
                     try map.insert(db, onConflict: .ignore)
                 }
             }
-
-            playlist = parsed
-            isLoading = false
         } catch {
-            self.error = error
-            isLoading = false
+            Log.playlistDetail.error("Storing the playlist failed: \(error)")
         }
     }
 
@@ -262,7 +342,8 @@ struct PlaylistDetailView: View {
     }
 
     var isEditable: Bool {
-        playlistEntity?.isEditable == true && viewModel.autoRoute == nil
+        // Moving or removing needs the whole list
+        playlistEntity?.isEditable == true && viewModel.autoRoute == nil && !viewModel.hasMore
     }
 
     private var trimmedQuery: String {
@@ -334,10 +415,14 @@ struct PlaylistDetailView: View {
             onFinish: endSelecting
         )
         .task {
-            guard viewModel.isLoading else { return }
             // load() first: it persists remote editability detected from the
             // page header, which fetchEntity then picks up for this visit.
-            await viewModel.load()
+            // Leaving stops it, so coming back carries on with what's missing.
+            if viewModel.isLoading {
+                await viewModel.load()
+            } else {
+                await viewModel.loadRest()
+            }
             await fetchEntity()
         }
         .task { await loadCustomCover() }
@@ -485,6 +570,17 @@ struct PlaylistDetailView: View {
                     songRow(song: entry.song, index: entry.index, in: playlist, editable: false)
                 }
             }
+
+            if viewModel.hasMore, trimmedQuery.isEmpty {
+                LoadMoreRow(isFailed: viewModel.isLoadMoreFailed) {
+                    if viewModel.isMix {
+                        await viewModel.loadMore()
+                    } else {
+                        await viewModel.loadRest()
+                        await fetchEntity()
+                    }
+                }
+            }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
@@ -508,6 +604,10 @@ struct PlaylistDetailView: View {
                     Divider()
                         .padding(.leading, 68)
                 }
+            }
+            .task {
+                guard trimmedQuery.isEmpty else { return }
+                await viewModel.loadMoreIfNeeded(at: index)
             }
         if editable {
             row.onDrag {
@@ -681,6 +781,7 @@ struct PlaylistDetailView: View {
         .sheet(isPresented: $showMoreSheet) {
             PlaylistMoreSheet(
                 playlist: playlist,
+                allSongs: viewModel.allSongs,
                 onSync: { Task { await viewModel.load() } }
             )
         }
@@ -755,25 +856,55 @@ struct PlaylistDetailView: View {
     // MARK: - Actions
 
     private func playAll(_ playlist: PlaylistDetailInfo) {
-        PlaybackQueue.play(playlist.songs, log: Log.playlistDetail, context: "playAll")
+        PlaybackQueue.play(playlist.songs, source: viewModel.queueSource(), log: Log.playlistDetail, context: "playAll")
     }
 
     private func shufflePlay(_ playlist: PlaylistDetailInfo) {
-        PlaybackQueue.playShuffled(playlist.songs, log: Log.playlistDetail, context: "shufflePlay")
+        PlaybackQueue.playShuffled(
+            playlist.songs, source: viewModel.queueSource(isShuffled: true), log: Log.playlistDetail, context: "shufflePlay"
+        )
     }
 
     private func playSong(_ song: SongItem, in playlist: PlaylistDetailInfo) {
-        PlaybackQueue.play(song, in: playlist.songs, log: Log.playlistDetail, context: "playSong")
+        PlaybackQueue.play(
+            song, in: playlist.songs, source: viewModel.queueSource(), log: Log.playlistDetail, context: "playSong"
+        )
     }
 
     // MARK: - Helpers
 
     /// Builds metadata strings like "50 songs • 3:25:10"
     private func metaStrings(for playlist: PlaylistDetailInfo) -> [String] {
+        // A mix doesn't say how long it is
+        if viewModel.isMix, viewModel.hasMore { return ["\(playlist.songCount)+ songs"] }
         var parts: [String] = []
         if playlist.songCount > 0 { parts.append("\(playlist.songCount) song\(playlist.songCount != 1 ? "s" : "")") }
         if playlist.duration > 0 { parts.append(playlist.duration.formattedDuration) }
         return parts
+    }
+}
+
+/// A spinner while more songs load, or a button to try again
+private struct LoadMoreRow: View {
+    let isFailed: Bool
+    let onRetry: () async -> Void
+
+    var body: some View {
+        Group {
+            if isFailed {
+                Button("Couldn't load more. Tap to retry.") {
+                    Task { await onRetry() }
+                }
+                .font(.footnote)
+                .foregroundStyle(SettingsStore.shared.accentColor)
+            } else {
+                ProgressView()
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 16)
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
     }
 }
 

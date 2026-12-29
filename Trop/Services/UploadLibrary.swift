@@ -40,7 +40,7 @@ final class UploadLibrary {
     /// Uploads the account gained elsewhere since the app last looked
     private(set) var hasNewUploads = UserDefaults.standard.bool(forKey: Keys.hasNewUploads)
 
-    @ObservationIgnored private var uploadedIds: Set<String> = []
+    private var uploadedIds: Set<String> = []
     @ObservationIgnored private var entityIds: [String: String] = [:]
     /// Deleted here but maybe still listed until YouTube Music catches up
     @ObservationIgnored private var deletedIds: Set<String> = []
@@ -70,6 +70,8 @@ final class UploadLibrary {
         if processingUploads > 0 { return String(localized: "Processing…") }
         return nil
     }
+
+    var count: Int { uploadedIds.count }
 
     /// Whether any uploads were stored, known before the Uploaded list loads
     var hasStoredUploads: Bool { !uploadedIds.isEmpty }

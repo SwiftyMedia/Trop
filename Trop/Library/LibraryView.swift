@@ -55,7 +55,7 @@ struct LibraryView: View {
             AutoPlaylistInfo(id: "downloads", title: "Downloads", icon: "arrow.down.circle.fill",
                              subtitle: downloadsSubtitle, route: nil, detailRoute: .downloads),
             AutoPlaylistInfo(id: "uploaded", title: "Uploaded", icon: "icloud.and.arrow.up.fill",
-                             subtitle: "Your uploaded songs", route: .uploaded,
+                             subtitle: "\(uploadLibrary.count) songs", route: .uploaded,
                              badge: uploadLibrary.hasNewUploads ? "New" : nil),
             AutoPlaylistInfo(id: "top100", title: "My Top 100", icon: "trophy.fill", subtitle: "Top 100", route: .topSongs(limit: 100))
         ]

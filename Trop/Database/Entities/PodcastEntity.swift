@@ -27,4 +27,10 @@ struct PodcastEntity: Codable, Hashable, FetchableRecord, PersistableRecord {
     static func isShow(_ browseId: String) -> Bool {
         browseId.hasPrefix("MPSP")
     }
+
+    /// Page of YouTube's "New Episodes" or "Episodes for Later", playlists that hold podcast episodes; nil for any other
+    static func episodeFeed(playlistId: String) -> String? {
+        let id = playlistId.hasPrefix("VL") ? String(playlistId.dropFirst(2)) : playlistId
+        return ["RDPN", "SE"].contains(id) ? "VL\(id)" : nil
+    }
 }

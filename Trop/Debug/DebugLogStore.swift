@@ -40,7 +40,9 @@ final class DebugLogStore {
                    let size = attributes[.size] as? Int,
                    size > self.maxBytes {
                     try data.write(to: fileURL, options: .atomic)
-                } else if let handle = try? FileHandle(forWritingTo: fileURL) {
+                } else if FileManager.default.fileExists(atPath: fileURL.path) {
+                    // Can fail when too many files are open; the log so far must survive that
+                    let handle = try FileHandle(forWritingTo: fileURL)
                     defer { try? handle.close() }
                     try handle.seekToEnd()
                     try handle.write(contentsOf: data)

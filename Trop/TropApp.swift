@@ -13,6 +13,9 @@ struct TropApp: App {
     @State private var settings = SettingsStore.shared
 
     init() {
+        OpenFiles.raiseLimit()
+        // Started now, so the first song that fails to load has an answer
+        _ = NetworkStatus.shared
         configureNuke()
         ensureDirectories()
         Log.wireSwiftyTube()

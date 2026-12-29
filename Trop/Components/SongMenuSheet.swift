@@ -96,8 +96,7 @@ struct SongMenuSheet: View {
                 MenuCard {
                     MenuRow(
                         icon: "bubble.left.and.bubble.right",
-                        title: "Comments",
-                        subtitle: "Top & newest from YouTube"
+                        title: "Comments"
                     ) { showComments = true }
                     MenuDivider()
                     NavigationLink(value: Destination.details) {

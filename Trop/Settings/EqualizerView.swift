@@ -22,8 +22,14 @@ struct EqualizerView: View {
                     .padding(.horizontal, 20)
 
                 presetStrip(settings: settings)
+
+                // Episodes keep their own speed button in the player
+                if !NowPlaying.shared.isPodcastEpisode {
+                    SpeedPitchCard()
+                        .padding(.horizontal, 20)
+                }
             }
-            .padding(.top, 20)
+            .padding(.vertical, 20)
         }
         .themedBackground(grouped: true)
         .navigationTitle("Equalizer")

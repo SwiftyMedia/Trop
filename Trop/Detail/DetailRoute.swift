@@ -49,7 +49,11 @@ struct DetailRouteDestinationView: View {
             case .artist(let browseId):
                 ArtistDetailView(browseId: browseId)
             case .playlist(let playlistId, let title):
-                PlaylistDetailView(playlistId: playlistId, title: title)
+                if let feed = PodcastEntity.episodeFeed(playlistId: playlistId) {
+                    PodcastDetailView(browseId: feed)
+                } else {
+                    PlaylistDetailView(playlistId: playlistId, title: title)
+                }
             case .podcast(let browseId):
                 PodcastDetailView(browseId: browseId)
             case .autoPlaylist(let autoRoute):

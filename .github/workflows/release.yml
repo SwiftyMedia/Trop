@@ -8,29 +8,35 @@ on:
         required: false
         type: string
 
+# Only the release job may write, so the build action never can
 permissions:
-  contents: write
-  actions: write # to download Nightly's build, or ask for it again
+  contents: read
 
 concurrency:
   group: trop-release
   cancel-in-progress: false
 
+env:
+  # ffmpeg-kit-next tag in the cache; a new one has to be built on a Mac and cached first
+  FFMPEG_KIT_TAG: v9.0.0
+
 jobs:
-  release:
-    name: Build and publish release
-    runs-on: ubuntu-latest # GitHub often has no free Mac for runs started by hand, so Nightly builds the app
-    timeout-minutes: 120
+  build-ios:
+    name: Build iOS IPA
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      latest_version: ${{ steps.version.outputs.latest_version }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6.0.2
         with:
-          # Full history and tags: the release notes list commits since the last tag, and the
-          # post-release rebase/push cannot drop earlier bot commits.
-          fetch-depth: 0
+          path: Trop
 
       - name: Calculate release version
         id: version
+        working-directory: Trop
         env:
           REF: ${{ github.ref }}
           GH_TOKEN: ${{ github.token }}
@@ -101,106 +107,67 @@ jobs:
           echo "latest_version=$LATEST_VERSION" >> "$GITHUB_OUTPUT"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-          if gh release view "v${VERSION}" >/dev/null 2>&1; then
+          if gh release view "v${VERSION}" --repo "$REPOSITORY" >/dev/null 2>&1; then
             echo "Release v${VERSION} already exists." >&2
             exit 1
           fi
 
-      - name: Find Nightly's build of this code
-        id: nightly
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          retries=0
-          for (( minute = 0; minute < 90; minute++ )); do
-            state=missing
-            runs="$(gh run list --workflow nightly.yml --branch main --limit 30 \
-              --json databaseId,headSha,event,status,conclusion \
-              --jq '.[] | select(.event != "pull_request") | "\(.databaseId) \(.headSha) \(.status) \(.conclusion)"')"
-            while read -r run sha status conclusion; do
-              git cat-file -e "${sha}^{commit}" 2>/dev/null || continue
-              # Neither of these two files ends up in the app
-              git diff --quiet "$sha" HEAD -- . ':!.github/workflows/release.yml' ':!altstore.json' || continue
-              if [[ "$conclusion" == "success" ]]; then
-                echo "Using Nightly run ${run}, built from ${sha}"
-                echo "run=${run}" >> "$GITHUB_OUTPUT"
-                exit 0
-              elif [[ "$status" != "completed" ]]; then
-                state=building
-              elif [[ "$state" == "missing" && "$conclusion" == "failure" ]]; then
-                state=failed
-                failed="$run"
-              fi
-            done <<< "$runs"
+      # ffmpeg-kit only builds on a Mac, so this needs the cached copy
+      # GitHub only finds it under the path it was saved with, so it moves into Trop/ after
+      - name: Restore ffmpeg-kit XCFrameworks
+        uses: actions/cache/restore@v4
+        with:
+          path: build/ffmpeg-kit-xcframeworks
+          key: ffmpeg-kit-${{ env.FFMPEG_KIT_TAG }}-arm64+sim-openssl-macOS
+          fail-on-cache-miss: true
 
-            case "$state" in
-              building)
-                echo "Nightly is still building this code"
-                ;;
-              failed)
-                # A run that never got a Mac has no steps
-                steps="$(gh run view "$failed" --json jobs --jq '[.jobs[].steps | length] | add // 0')"
-                if (( steps > 0 )); then
-                  echo "::error::Nightly couldn't build this code. See Nightly run ${failed}."
-                  exit 1
-                elif (( retries == 4 )); then
-                  echo "::error::GitHub had no free Mac for Nightly five times in a row. Release again later."
-                  exit 1
-                fi
-                retries=$(( retries + 1 ))
-                echo "GitHub had no free Mac for Nightly, asking again (${retries} of 4)"
-                gh run rerun "$failed" || echo "GitHub refused, trying again in a minute"
-                ;;
-              missing)
-                if (( minute == 3 )); then
-                  echo "::error::Nightly hasn't built this code. Re-run its latest run on main, then release again."
-                  exit 1
-                fi
-                echo "Waiting for Nightly to start"
-                ;;
-            esac
-            sleep 60
-          done
-          echo "::error::Nightly didn't finish within 90 minutes. Release again once it has."
-          exit 1
+      - name: Move ffmpeg-kit next to the project
+        run: mv build Trop/build
 
-      - name: Download Nightly's IPA
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN: ${{ steps.nightly.outputs.run }}
-        run: gh run download "$RUN" --name Trop-iOS --dir build/nightly
+      # Experimental: runs Xcode 27.3 in a headless macOS on ARM64 Linux
+      # Pinned to a commit that was read first, so read the changes before moving it
+      - name: Build release IPA
+        uses: owngoal-dev/xcodebuild-linux-action-arm64@77bd7c74a290c1eebfb6f4f64ed63a7158b561f1
+        with:
+          timeout: "4500"
+          command: |
+            git config --global --add safe.directory '*'
+            export CURRENT_PROJECT_VERSION=${{ github.run_number }}
+            export MARKETING_VERSION=${{ steps.version.outputs.version }}
+            cd Trop && bash ./build_ipa.sh
 
-      - name: Set the version in the IPA
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          BUILD_NUMBER: ${{ github.run_number }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import plistlib
-          import zipfile
+      - name: Upload iOS IPA artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: Trop-iOS
+          path: Trop/build/Trop.ipa
+          if-no-files-found: error
+          retention-days: 14
 
-          plist = "Payload/Trop.app/Info.plist"
-          with zipfile.ZipFile("build/nightly/Trop.ipa") as nightly, \
-               zipfile.ZipFile("build/Trop.ipa", "w", zipfile.ZIP_DEFLATED) as release:
-              nightly.getinfo(plist)  # Fails if the app isn't where it should be
-              for item in nightly.infolist():
-                  data = nightly.read(item)
-                  if item.filename == plist:
-                      info = plistlib.loads(data)
-                      before = info["CFBundleShortVersionString"], info["CFBundleVersion"]
-                      info["CFBundleShortVersionString"] = os.environ["VERSION"]
-                      info["CFBundleVersion"] = os.environ["BUILD_NUMBER"]
-                      data = plistlib.dumps(info, fmt=plistlib.FMT_BINARY)
-                      print(f"{before} -> {(os.environ['VERSION'], os.environ['BUILD_NUMBER'])}")
-                  release.writestr(item, data)
-          PY
+  release:
+    name: Publish release
+    needs: build-ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          # Full history and tags: the release notes list commits since the last tag, and the
+          # post-release rebase/push cannot drop earlier bot commits.
+          fetch-depth: 0
+
+      - name: Download iOS IPA artifact
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: Trop-iOS
+          path: build
 
       - name: Write the release notes
         env:
-          VERSION: ${{ steps.version.outputs.version }}
-          PREVIOUS_TAG: v${{ steps.version.outputs.latest_version }}
+          VERSION: ${{ needs.build-ios.outputs.version }}
+          PREVIOUS_TAG: v${{ needs.build-ios.outputs.latest_version }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
@@ -229,7 +196,7 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build-ios.outputs.version }}
         run: |
           set -euo pipefail
           # Tag the commit that was built, so the notes and the IPA match it even if main moved meanwhile
@@ -241,7 +208,7 @@ jobs:
       - name: Update project version and AltStore source
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build-ios.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
           REPOSITORY: ${{ github.repository }}
         run: |
@@ -311,7 +278,7 @@ jobs:
 
       - name: Commit release metadata
         env:
-          VERSION: ${{ steps.version.outputs.version }}
+          VERSION: ${{ needs.build-ios.outputs.version }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"

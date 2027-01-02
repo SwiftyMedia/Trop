@@ -96,16 +96,24 @@ PROJECT_NAME=Trop
 # volume so the two framework sets stay distinct
 CASE_SENSITIVE_VOL="$HOME/Library/Caches/TropBuild.sparseimage"
 CASE_SENSITIVE_MOUNT="/Volumes/TropBuild"
-if [ ! -f "$CASE_SENSITIVE_VOL" ]; then
-    echo "Creating case-sensitive build volume at $CASE_SENSITIVE_VOL..."
-    hdiutil create -size 20g -type SPARSE -fs 'Case-sensitive APFS' -volname TropBuild "$CASE_SENSITIVE_VOL"
-fi
-if ! mount | grep -q " $CASE_SENSITIVE_MOUNT "; then
-    hdiutil attach "$CASE_SENSITIVE_VOL" -mountpoint "$CASE_SENSITIVE_MOUNT" -nobrowse >/dev/null 2>&1 \
-        || { echo "ERROR: failed to mount case-sensitive build volume"; exit 1; }
-fi
-
 BUILD_DIR="$WORKING_LOCATION/build"
+mkdir -p "$BUILD_DIR"
+touch "$BUILD_DIR/.case-test"
+if [ ! -e "$BUILD_DIR/.CASE-TEST" ]; then
+    # Linux runners are already case-sensitive and cannot mount a volume
+    CASE_SENSITIVE_MOUNT="$BUILD_DIR"
+else
+    if [ ! -f "$CASE_SENSITIVE_VOL" ]; then
+        echo "Creating case-sensitive build volume at $CASE_SENSITIVE_VOL..."
+        hdiutil create -size 20g -type SPARSE -fs 'Case-sensitive APFS' -volname TropBuild "$CASE_SENSITIVE_VOL"
+    fi
+    if ! mount | grep -q " $CASE_SENSITIVE_MOUNT "; then
+        hdiutil attach "$CASE_SENSITIVE_VOL" -mountpoint "$CASE_SENSITIVE_MOUNT" -nobrowse >/dev/null 2>&1 \
+            || { echo "ERROR: failed to mount case-sensitive build volume"; exit 1; }
+    fi
+fi
+rm -f "$BUILD_DIR/.case-test"
+
 DERIVED_DATA_PATH="$CASE_SENSITIVE_MOUNT/DerivedDataApp"
 # Assemble the .app and IPA on the case-sensitive volume so the distinct
 # libavcodec.framework (FFmpegKit) and Libavcodec.framework (MPVKit) directories
@@ -119,7 +127,6 @@ FFMPEG_KIT_XCF="$BUILD_DIR/ffmpeg-kit-xcframeworks"
 # v8.1.x tags are Nix-only (no ios.sh). v9.0.0+ ships the classic ios.sh entrypoint.
 FFMPEG_KIT_TAG="${FFMPEG_KIT_TAG:-v9.0.0}"
 
-mkdir -p "$BUILD_DIR"
 mkdir -p "$STAGE_DIR"
 
 if [ ! -d "$FFMPEG_KIT_XCF" ]; then
